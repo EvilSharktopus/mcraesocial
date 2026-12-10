@@ -76,6 +76,32 @@ export function redoneSinceMarked({ plot, reflection, grade }, piece) {
   return handedInAt(work) > markedAt(grade, piece);
 }
 
+// The teacher's side of the same question: what on one time period is
+// waiting on a mark.
+//   [{ piece, label, why: 'new' | 'redone' }]
+// 'new' is a piece handed in, with something written, that has no band
+// yet. 'redone' is one marked Poor that the student has handed in again
+// since. A draft, or a position saved with nothing written, is not waiting.
+export function toGradeOn({ plot, reflection, grade }) {
+  const handedIn = {
+    justification: !!plot && (sharedWithClass(plot) || !!reflection),
+    reflection: !!reflection && reflection.draft !== true,
+  };
+  const written = {
+    justification: String(plot?.justification ?? '').trim() !== '',
+    reflection: String(reflection?.reflection ?? '').trim() !== '',
+  };
+  const out = [];
+  for (const { piece, label } of PIECES) {
+    if (redoneSinceMarked({ plot, reflection, grade }, piece)) out.push({ piece, label, why: 'redone' });
+    else if (!grade?.[piece] && handedIn[piece] && written[piece]) out.push({ piece, label, why: 'new' });
+  }
+  return out;
+}
+
+// When a piece was last handed in, for showing beside it.
+export const handedInTime = (work) => work?.submittedAt || work?.updatedAt || null;
+
 // The queue: due periods with something owed, in course order.
 export function catchUpQueue(readings, openIds, work) {
   return duePeriods(readings, openIds)
