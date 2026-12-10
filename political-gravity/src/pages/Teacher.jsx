@@ -12,7 +12,7 @@ import { useReadings } from '../hooks/useReadings';
 import { STANDARD_READINGS, positionLabel } from '../data/readings';
 import { GRADE_SCALE, gradeKey, scoreOf, overallFor, readingMark, partlyMarked } from '../data/rubric';
 import { classKeyOf } from '../data/finalProject';
-import { redoneSinceMarked } from '../data/catchup';
+import { redoneSinceMarked, toGradeOn, handedInTime } from '../data/catchup';
 import { dateStamp, downloadJson } from '../utils/download';
 import ReadingEditorModal from '../components/ReadingEditorModal';
 import FinalProjectAdmin from '../components/FinalProjectAdmin';
@@ -734,9 +734,12 @@ function GradingTab() {
   const who = (uid) => nameFor(roster, uid, users[uid]?.displayName || users[uid]?.email || uid);
 
   // Clicking the band already set clears it, so a misclick is undoable.
-  async function setGrade(uid, readingId, field, code) {
+  // The exception is a piece redone since it was marked Poor: clicking Poor
+  // there means "still Poor", so the band stays and the mark gets a new
+  // time, which takes the piece off the redone list.
+  async function setGrade(uid, readingId, field, code, { redone = false } = {}) {
     const key = gradeKey(uid, readingId);
-    const next = grades[key]?.[field] === code ? null : code;
+    const next = grades[key]?.[field] === code && !redone ? null : code;
     try {
       await setDoc(doc(db, 'pg_grades', key),
         // Each piece keeps the time of its own mark, so the missing-work queue
@@ -771,13 +774,20 @@ function GradingTab() {
     return [...byUid.values()].sort((a, b) => who(a.uid).localeCompare(who(b.uid)));
   }
 
+  // Everything waiting on a mark, across the reading list: handed in and
+  // not marked yet, or redone since it was marked Poor.
+  const waiting = active.flatMap(r => submissionsFor(r.id).flatMap(s => {
+    const grade = grades[gradeKey(s.uid, r.id)];
+    return toGradeOn({ plot: s.plot, reflection: s.reflection, grade }).map(t => ({ ...t, reading: r, sub: s, grade, key: `${s.uid}_${r.id}_${t.piece}` }));
+  }));
+
   return (
     <>
       <h1 className="font-display font-bold text-xl mb-1" style={{ color: 'var(--pg-text)' }}>Grading</h1>
       <p className="text-sm mb-4" style={{ color: 'var(--pg-dim)' }}>Review student plots, justifications, and reflections</p>
 
       <div className="flex gap-2 mb-6">
-        {[['readings', 'By reading'], ['overall', 'Overall grade']].map(([key, label]) => (
+        {[['readings', 'By reading'], ['ungraded', `Ungraded${waiting.length ? ` (${waiting.length})` : ''}`], ['overall', 'Overall grade']].map(([key, label]) => (
           <button key={key} onClick={() => setMode(key)}
             className="text-sm font-semibold px-4 py-2 rounded-xl hover:opacity-80 transition-opacity"
             style={mode === key ? btnPrimary : btnGhost}>
@@ -787,6 +797,12 @@ function GradingTab() {
       </div>
 
       {mode === 'overall' && <OverallGrades readings={active} grades={grades} roster={roster} who={who} />}
+
+      {mode === 'ungraded' && (
+        <UngradedList waiting={waiting} readings={active} grades={grades} roster={roster} who={who}
+          submissionOf={(uid, readingId) => submissionsFor(readingId).find(s => s.uid === uid)}
+          onGrade={setGrade} />
+      )}
 
       {mode === 'readings' && active.length === 0 && (
         <div style={cardStyle} className="p-6 text-center">
@@ -870,7 +886,9 @@ function GradingTab() {
                         view={view}
                         sub={s}
                         grade={grades[gradeKey(s.uid, r.id)]}
-                        onGrade={(field, code) => setGrade(s.uid, r.id, field, code)}
+                        onGrade={(field, code) => setGrade(s.uid, r.id, field, code, {
+                          redone: redoneSinceMarked({ plot: s.plot, reflection: s.reflection, grade: grades[gradeKey(s.uid, r.id)] }, field),
+                        })}
                       />
                     </div>
                   ))}
@@ -881,6 +899,99 @@ function GradingTab() {
         })}
       </div>}
     </>
+  );
+}
+
+// The marking queue: every piece waiting on a mark, by time period, with
+// the student's name, what they wrote and the bands to click. A piece
+// marked here stays on the page, dimmed, until the teacher leaves the
+// view, so a misclick can be put right before it disappears.
+function UngradedList({ waiting, readings, grades, roster, who, submissionOf, onGrade }) {
+  const [cls, setCls] = useState('all');
+  const [done, setDone] = useState({});   // key → { uid, reading, piece, label } marked during this visit
+  const classOf = (uid) => (roster[uid] ? classKeyOf(roster[uid]) : 'No class');
+
+  // What is waiting now, plus what was marked a moment ago.
+  const byKey = new Map(waiting.map(w => [w.key, w]));
+  for (const [key, d] of Object.entries(done)) {
+    if (byKey.has(key)) continue;
+    const sub = submissionOf(d.uid, d.reading.id);
+    if (sub) byKey.set(key, { ...d, key, sub, grade: grades[gradeKey(d.uid, d.reading.id)], why: 'done' });
+  }
+  const all = [...byKey.values()];
+  const classes = [...new Set(all.map(w => classOf(w.sub.uid)))].sort();
+  const shown = all.filter(w => cls === 'all' || classOf(w.sub.uid) === cls);
+  const left = shown.filter(w => w.why !== 'done');
+  const nRedone = left.filter(w => w.why === 'redone').length;
+  const order = { justification: 0, reflection: 1 };
+
+  const pick = (w, code) => {
+    setDone(prev => ({ ...prev, [w.key]: { uid: w.sub.uid, reading: w.reading, piece: w.piece, label: w.label } }));
+    onGrade(w.sub.uid, w.reading.id, w.piece, code, { redone: w.why === 'redone' });
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl p-5" style={cardStyle}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="text-sm max-w-xl" style={{ color: 'var(--pg-text)' }}>
+            {left.length === 0
+              ? 'Nothing is waiting on a mark.'
+              : <><strong>{left.length}</strong> piece{left.length === 1 ? '' : 's'} to mark
+                  {nRedone > 0 && <span style={{ color: '#f59e0b' }}> · ↻ {nRedone} redone since you marked {nRedone === 1 ? 'it' : 'them'} Poor</span>}</>}
+            <span className="block text-xs mt-1" style={{ color: 'var(--pg-dim)' }}>
+              Handed in and not marked yet, or marked Poor and handed in again. Drafts are not listed. A piece you mark here stays
+              on the page until you leave this view, in case of a misclick.
+            </span>
+          </div>
+          {classes.length > 1 && (
+            <select value={cls} onChange={e => setCls(e.target.value)} className="rounded-lg px-3 py-1.5 text-sm focus:outline-none"
+              style={{ backgroundColor: 'var(--pg-surface2)', border: '1px solid var(--pg-border)', color: 'var(--pg-text)' }}>
+              <option value="all">All classes</option>
+              {classes.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {readings.map(r => {
+        const items = shown.filter(w => w.reading.id === r.id)
+          .sort((a, b) => who(a.sub.uid).localeCompare(who(b.sub.uid)) || order[a.piece] - order[b.piece]);
+        if (items.length === 0) return null;
+        const open = items.filter(w => w.why !== 'done').length;
+        return (
+          <div key={r.id} className="rounded-2xl p-5" style={cardStyle}>
+            <div className="flex items-center justify-between gap-4 mb-3">
+              <span className="font-semibold" style={{ color: 'var(--pg-text)' }}>{r.title}</span>
+              <span className="text-xs shrink-0" style={{ color: 'var(--pg-dim)' }}>{open === 0 ? 'all marked' : `${open} to mark`}</span>
+            </div>
+            <div className="space-y-2">
+              {items.map(w => {
+                const work = w.piece === 'justification' ? w.sub.plot : w.sub.reflection;
+                const text = w.piece === 'justification' ? w.sub.plot?.justification : w.sub.reflection?.reflection;
+                const band = w.grade?.[w.piece];
+                return (
+                  <div key={w.key} data-ungraded={w.why} className="rounded-xl p-3 text-sm"
+                    style={{ backgroundColor: 'var(--pg-surface2)', border: '1px solid var(--pg-border)', opacity: w.why === 'done' ? 0.6 : 1 }}>
+                    <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
+                      <span className="font-medium" style={{ color: 'var(--pg-text)' }}>
+                        {who(w.sub.uid)} <span className="font-normal" style={{ color: 'var(--pg-dim)' }}>· {w.label}</span>
+                      </span>
+                      <span className="text-[11px] shrink-0" style={{ color: w.why === 'redone' ? '#f59e0b' : 'var(--pg-dim)' }}>
+                        {w.why === 'redone' ? '↻ redone since you marked it Poor · ' : w.why === 'done' ? `${band ? `marked ${band}` : 'mark cleared'} just now · ` : ''}
+                        handed in {fmtTs(handedInTime(work)) || 'just now'}
+                      </span>
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--pg-muted)', whiteSpace: 'pre-wrap' }}>{text}</p>
+                    <RubricRow label={w.label} value={band} onPick={code => pick(w, code)} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
