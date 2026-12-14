@@ -560,3 +560,5 @@ h2 {
   font-size: 0.9rem;
 }
 .live-source__setup input:focus { outline: none; border-color: var(--accent-primary); }
+
+.stat-badge--sides { color: var(--text-secondary); }

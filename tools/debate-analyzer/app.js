@@ -365,31 +365,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let splitScore = 0;
     let scoreDisplay = "";
+    let sides = null;
 
     if (isNumeric) {
-      // Calculate Standard Deviation
+      // Rank by how evenly the class is split between the agree side (4-5) and the
+      // disagree side (1-2). Standard deviation was the old measure, and it let a
+      // few extreme answers lift a one-sided question: 27 Agree + 3 Strongly
+      // Disagree scored almost the same as a true 50/50. Balance fixes that.
       const nums = parsedResponses.filter(r => typeof r === 'number');
-      if (nums.length > 0) {
-        const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-        const variance = nums.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / nums.length;
-        const stdDev = Math.sqrt(variance);
-
-        // A max stdDev for a 1-5 scale is 2.0 (if perfectly split between 1 and 5).
-        // Let's normalize it roughly to a 0-100 score.
-        splitScore = stdDev;
-        scoreDisplay = `Polarization: ${(stdDev / 2 * 100).toFixed(0)}%`;
+      const n = nums.length;
+      if (n > 0) {
+        const disagree = nums.filter(v => v <= 2).length;
+        const agree = nums.filter(v => v >= 4).length;
+        const neutral = n - agree - disagree;
+        const took = agree + disagree;
+        const balance = took ? 1 - Math.abs(agree - disagree) / took : 0;   // 1 = dead even
+        const intensity = nums.filter(v => v === 1 || v === 5).length / n;  // share of "strongly"
+        // balance decides the order; intensity only breaks ties
+        splitScore = balance * 1000 + intensity;
+        const pct = x => Math.round(x / n * 100);
+        sides = { agree: pct(agree), disagree: pct(disagree), neutral: pct(neutral), intensity: Math.round(intensity * 100) };
+        scoreDisplay = `Split: ${Math.round(balance * 100)}%`;
       }
     } else {
-      // Categorical - use Shannon Entropy
+      // Categorical: Shannon entropy, normalised to 0-1 so it sits on the same
+      // scale as the balance score above instead of outranking every Likert item.
       const n = parsedResponses.length;
+      const k = Object.keys(freq).length;
       let entropy = 0;
       Object.values(freq).forEach(count => {
         const p = count / n;
         entropy -= p * Math.log2(p);
       });
-
-      splitScore = entropy;
-      scoreDisplay = `Entropy: ${entropy.toFixed(2)}`;
+      const spread = k > 1 ? entropy / Math.log2(k) : 0;
+      splitScore = spread * 1000;
+      scoreDisplay = `Spread: ${Math.round(spread * 100)}%`;
     }
 
     return {
@@ -398,7 +408,8 @@ document.addEventListener('DOMContentLoaded', () => {
       splitScore,
       scoreDisplay,
       freq,
-      isNumeric
+      isNumeric,
+      sides
     };
   }
 
@@ -451,6 +462,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${topic.subtitle ? `<div class="topic-source">${escapeHtml(topic.subtitle)}</div>` : ''}
           <div class="topic-stats">
             <span class="stat-badge split-score">${topic.scoreDisplay}</span>
+            ${topic.sides ? `<span class="stat-badge stat-badge--sides">${topic.sides.agree}% agree · ${topic.sides.disagree}% disagree${topic.sides.neutral ? ` · ${topic.sides.neutral}% neutral` : ''} · ${topic.sides.intensity}% strongly</span>` : ''}
             <span class="stat-badge">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
