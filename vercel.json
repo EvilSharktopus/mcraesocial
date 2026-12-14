@@ -15,6 +15,14 @@
       "destination": "/minerals/index.html"
     },
     {
+      "source": "/gravity/prep",
+      "destination": "/gravity/prep/index.html"
+    },
+    {
+      "source": "/gravity/prep/",
+      "destination": "/gravity/prep/index.html"
+    },
+    {
       "source": "/gravity/assets/(.*)",
       "destination": "/gravity/assets/$1"
     },
