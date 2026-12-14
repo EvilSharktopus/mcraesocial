@@ -329,11 +329,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function analyzeTopic(title, rawResponses) {
     // Try to map textual responses to numeric values for better variance calculation
     const numericMap = {
-      'strongly disagree': 1,
-      'disagree': 2,
-      'neutral': 3, 'neither agree nor disagree': 3,
-      'agree': 4,
-      'strongly agree': 5,
+      'strongly disagree': 1, 'strongly opposed': 1, 'strongly oppose': 1, 'strongly against': 1,
+      'disagree': 2, 'opposed': 2, 'oppose': 2, 'against': 2, 'somewhat disagree': 2,
+      'neutral': 3, 'neither agree nor disagree': 3, 'undecided': 3, 'unsure': 3,
+      'agree': 4, 'in favour': 4, 'in favor': 4, 'favour': 4, 'favor': 4, 'support': 4, 'for': 4, 'somewhat agree': 4,
+      'strongly agree': 5, 'strongly in favour': 5, 'strongly in favor': 5, 'strongly favour': 5, 'strongly favor': 5, 'strongly support': 5, 'strongly for': 5,
       'yes': 5, 'no': 1,
       'true': 5, 'false': 1
     };
