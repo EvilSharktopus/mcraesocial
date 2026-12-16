@@ -19,6 +19,10 @@
       "destination": "/prep/index.html"
     },
     {
+      "source": "/prep-2",
+      "destination": "/prep-2/index.html"
+    },
+    {
       "source": "/gravity/assets/(.*)",
       "destination": "/gravity/assets/$1"
     },
