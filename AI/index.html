@@ -176,6 +176,26 @@
   .theme-terminal .buy::before { content: '[ '; }
   .theme-terminal .buy::after  { content: ' ]'; }
 
+  /* ───────── Theme: cold (ominous) ───────── */
+  body.theme-cold {
+    font-family: 'JetBrains Mono', ui-monospace, Consolas, 'Courier New', monospace;
+    color: #c9d3de; background: #000;
+    letter-spacing: .12em;
+  }
+  body.theme-cold::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 35%, rgba(150, 10, 20, .28) 100%);
+    animation: breathe 7s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  .theme-cold .box { border: 1px solid #5c6672; background: #000; transition: border-color .6s ease; }
+  .theme-cold .box:focus-within { border-color: #c9d3de; }
+  .theme-cold .box input { font-size: 1.05rem; padding: 16px 18px; letter-spacing: inherit; caret-color: #d0303c; caret-shape: block; }
+  .theme-cold .box button { font-size: 1.05rem; color: #5c6672; border-left: 1px solid #5c6672; transition: color .3s ease; }
+  .theme-cold .box button:hover { color: #d0303c; }
+  .theme-cold .feedback { color: #d0303c; font-size: 1rem; text-transform: uppercase; }
+  .theme-cold .box.wrong { animation: none; border-color: #d0303c; }
+
   .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
   .buy[hidden] { display: none; }
 
@@ -208,7 +228,7 @@
     .box input { font-size: 1.2rem; padding: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cloud, .bubble, .star, .box.wrong, .box.right { animation: none; }
+    .cloud, .bubble, .star, .box.wrong, .box.right, body.theme-cold::before { animation: none; }
     .bubble { display: none; }
     .cloud { left: 10%; }
   }
@@ -263,7 +283,8 @@
                With no answers listed, it is the only way forward.
      popup   : (optional) { label, image, alt, reopens } — a button
                that pops up a picture. Closing it makes it pop up
-               again, "reopens" times (Infinity = forever).
+               again, "reopens" times (Infinity = forever), after
+               "reopenAfter" milliseconds.
    A step of { type: 'game' } is the tic-tac-toe game; winning it
    moves on to the next step.
    ═══════════════════════════════════════════════════════════════ */
@@ -292,14 +313,20 @@ const STEPS = [
   },
   {
     theme: 'terminal',
-    answers: [],
+    answers: ['poop'],
     wrong: 'try again',
     popup: {
       label: 'buy this',
       reopens: Infinity,
+      reopenAfter: 8000,
       image: '/AI/ad.webp',
       alt: 'Parody advertisement: "Introducing AI for Kids! The Ultimate Screen Companion. Only $99.99! And you never have to do art or think for yourself again! Click here to buy it now and watch more ads."',
     },
+  },
+  {
+    theme: 'cold',
+    answers: [],
+    wrong: 'Incorrect.',
   },
 ];
 
@@ -410,7 +437,7 @@ function dismissPopup() {
   popup.hidden = true;
   if (reopensLeft > 0) {
     reopensLeft--;
-    popupTimer = setTimeout(() => openPopup(false), 450);
+    popupTimer = setTimeout(() => openPopup(false), STEPS[step].popup.reopenAfter || 450);
   } else {
     buy.focus();
   }
@@ -542,6 +569,7 @@ box.addEventListener('submit', async e => {
 
   if (s.answers.map(clean).includes(guess)) {
     busy = true;
+    closePopup();
     replay('right');
     say(s.right || '', true);
     await wait(s.right ? 900 + 35 * s.right.length : 450);
