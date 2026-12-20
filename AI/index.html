@@ -144,16 +144,29 @@
   .theme-whimsy.mode-game .feedback { color: #4a3f6b; }
   .theme-whimsy.mode-game .feedback.good { color: #1f8f62; }
 
-  /* ───────── Theme: terminal (placeholder for step 2) ───────── */
-  body.theme-terminal {
-    font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
-    color: #5dff9a; background: #06110b;
+  /* ───────── Theme: plain (the whimsy is gone) ───────── */
+  body.theme-plain {
+    font-family: 'JetBrains Mono', ui-monospace, Consolas, 'Courier New', monospace;
+    color: #1d2126; background: #d5d8dd;
   }
-  .theme-terminal .box { border: 1px solid #5dff9a; box-shadow: 0 0 24px rgba(93, 255, 154, .25); }
-  .theme-terminal .box::before { content: '>'; align-self: center; padding-left: 20px; font-size: 1.5rem; }
-  .theme-terminal .box input { padding-left: 14px; caret-color: #5dff9a; }
-  .theme-terminal .feedback { color: #ff6b6b; }
-  .theme-terminal .feedback.good { color: #5dff9a; }
+  .theme-plain .box { background: #fff; border: 2px solid #1d2126; }
+  .theme-plain .box input { font-size: 1.25rem; padding: 18px 20px; caret-color: #1d2126; }
+  .theme-plain .box button { border-left: 2px solid #1d2126; background: #eceef1; font-size: 1.25rem; }
+  .theme-plain .box button:hover { background: #dfe2e6; }
+  .theme-plain .feedback { color: #1d2126; }
+  .theme-plain .defeat {
+    background: #1d2126; color: #fff; border: 2px solid #1d2126;
+    box-shadow: 6px 6px 0 #9aa0a8;
+  }
+  .theme-plain .defeat:hover { background: #343a42; }
+  .theme-plain .defeat:active { translate: 4px 4px; box-shadow: 2px 2px 0 #9aa0a8; }
+
+  .defeat {
+    width: min(560px, 100%); margin-top: 18px; padding: 34px 20px;
+    font: inherit; font-weight: 600; font-size: clamp(1.3rem, 4.6vw, 2rem);
+    letter-spacing: .02em; cursor: pointer;
+  }
+  .defeat[hidden] { display: none; }
 
   /* ───────── Finished ───────── */
   body.done .box { display: none; }
@@ -195,6 +208,7 @@
   </form>
   <div class="board" id="board" role="group" aria-label="Tic-tac-toe board"></div>
   <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+  <button type="button" class="defeat" id="defeat" hidden></button>
 </main>
 
 <script>
@@ -205,6 +219,8 @@
                extra spaces and a leading a/an/the are ignored.
      wrong   : what to say when the answer is incorrect
      right   : (optional) shown briefly before moving on
+     defeat  : (optional) text for a giant button that moves on.
+               With no answers listed, it is the only way forward.
    A step of { type: 'game' } is the tic-tac-toe game; winning it
    moves on to the next step.
    ═══════════════════════════════════════════════════════════════ */
@@ -225,6 +241,12 @@ const STEPS = [
     type: 'game',
     theme: 'whimsy',
   },
+  {
+    theme: 'plain',
+    answers: [],
+    wrong: 'looks like I win again!',
+    defeat: 'CLICK HERE TO ADMIT DEFEAT',
+  },
 ];
 
 // Tic-tac-toe: the computer goes easy from this attempt onward, so the
@@ -242,6 +264,7 @@ const FINISHED_MESSAGE = 'You did it! 🎉';
 const box = document.getElementById('box');
 const input = document.getElementById('answer');
 const feedback = document.getElementById('feedback');
+const defeat = document.getElementById('defeat');
 const SAVE_KEY = 'mcrae-ai-step';
 let step = 0, busy = false;
 
@@ -275,6 +298,9 @@ function replay(cls) {
 function show(i) {
   box.classList.remove('wrong', 'right');
   input.value = '';
+  const d = i < STEPS.length && STEPS[i].defeat;
+  defeat.hidden = !d;
+  defeat.textContent = d || '';
   if (i >= STEPS.length) {
     document.body.className = 'theme-' + STEPS[STEPS.length - 1].theme + ' done';
     say(FINISHED_MESSAGE, true);
@@ -297,6 +323,13 @@ async function advance() {
   save();
   document.body.classList.remove('swapping');
 }
+
+defeat.addEventListener('click', async () => {
+  if (busy) return;
+  busy = true;
+  await advance();
+  busy = false;
+});
 
 /* ───────── Tic-tac-toe ───────── */
 const boardEl = document.getElementById('board');
