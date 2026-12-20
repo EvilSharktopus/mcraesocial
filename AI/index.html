@@ -177,15 +177,15 @@
    EDIT HERE — one entry per question, in order.
      theme   : which look to use (a "theme-___" block in the CSS above)
      answers : every accepted answer. Capitals, punctuation and
-               extra spaces are ignored when checking.
+               extra spaces and a leading a/an/the are ignored.
      wrong   : what to say when the answer is incorrect
      right   : (optional) shown briefly before moving on
    ═══════════════════════════════════════════════════════════════ */
 const STEPS = [
   {
     theme: 'whimsy',
-    answers: ['answer one'],
-    wrong: 'Hmm, not quite — try again!',
+    answers: ['stocking', 'stockings', 'christmas stocking', 'christmas stockings'],
+    wrong: "that's ok friend, try again!",
     right: 'Yes! ✨',
   },
   {
@@ -215,7 +215,7 @@ try {
   if (saved > 0) step = Math.min(saved, STEPS.length);
 } catch (e) {}
 
-const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim().replace(/^(a|an|the) (?=.)/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function say(text, good) {
