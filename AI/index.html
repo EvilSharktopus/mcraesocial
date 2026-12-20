@@ -120,6 +120,30 @@
     50%      { transform: scale(1.15) rotate(20deg); opacity: 1; }
   }
 
+  /* ───────── Tic-tac-toe ───────── */
+  .board { display: none; grid-template-columns: repeat(3, 1fr); gap: 12px; width: min(360px, 100%); }
+  body.mode-game .board { display: grid; }
+  body.mode-game .box { display: none; }
+  .board button {
+    aspect-ratio: 1; font: inherit; font-size: 3.4rem; font-weight: 600; line-height: 1;
+    cursor: pointer; color: inherit; background: transparent; border: 1px solid currentColor; padding: 0;
+  }
+  .board button:disabled { cursor: default; }
+  .board button.placed { animation: pop .3s both; }
+  .theme-whimsy .board button {
+    background: #fff; border: 4px solid #4a3f6b; border-radius: 22px;
+    box-shadow: 0 6px 0 #ff9ecb, 0 14px 24px rgba(120, 100, 190, .2);
+    transition: translate .15s ease, background .2s ease;
+  }
+  .theme-whimsy .board button:not(:disabled):hover { translate: 0 -3px; background: #fff8e1; }
+  .theme-whimsy .board button.x { color: #ff6fae; }
+  .theme-whimsy .board button.o { color: #7a68e8; }
+  .theme-whimsy .board button.win { background: #ffd166; }
+  .board button.hint { animation: hint 1s ease-in-out infinite; }
+  @keyframes hint { 50% { background: #fff1b8; scale: 1.05; } }
+  .theme-whimsy.mode-game .feedback { color: #4a3f6b; }
+  .theme-whimsy.mode-game .feedback.good { color: #1f8f62; }
+
   /* ───────── Theme: terminal (placeholder for step 2) ───────── */
   body.theme-terminal {
     font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
@@ -169,6 +193,7 @@
            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus>
     <button type="submit" aria-label="Submit">➜</button>
   </form>
+  <div class="board" id="board" role="group" aria-label="Tic-tac-toe board"></div>
   <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
 </main>
 
@@ -180,6 +205,8 @@
                extra spaces and a leading a/an/the are ignored.
      wrong   : what to say when the answer is incorrect
      right   : (optional) shown briefly before moving on
+   A step of { type: 'game' } is the tic-tac-toe game; winning it
+   moves on to the next step.
    ═══════════════════════════════════════════════════════════════ */
 const STEPS = [
   {
@@ -189,12 +216,26 @@ const STEPS = [
     right: 'Yes! ✨',
   },
   {
-    theme: 'terminal',
-    answers: ['answer two'],
-    wrong: 'ACCESS DENIED',
-    right: 'ACCESS GRANTED',
+    theme: 'whimsy',
+    answers: ['map', 'maps', 'globe', 'atlas'],
+    wrong: "that's ok friend, try again!",
+    right: "Awesome, let's play another game!",
+  },
+  {
+    type: 'game',
+    theme: 'whimsy',
   },
 ];
+
+// Tic-tac-toe: the computer goes easy from this attempt onward, so the
+// player wins. Before that it is beatable but still tries.
+const EASY_WIN_FROM_ATTEMPT = 6;
+const GAME_TEXT = {
+  start: "You're X. Your turn!",
+  lose:  "I got that one! Let's go again.",
+  tie:   "A tie! Let's go again.",
+  win:   'You win! 🎉',
+};
 const FINISHED_MESSAGE = 'You did it! 🎉';
 
 /* ─────────────────────────────────────────────────────────────── */
@@ -209,6 +250,7 @@ function save() { try { localStorage.setItem(SAVE_KEY, step); } catch (e) {} }
 try {
   if (new URLSearchParams(location.search).has('reset')) {
     localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY + '-games');
     history.replaceState(null, '', location.pathname);
   }
   const saved = parseInt(localStorage.getItem(SAVE_KEY), 10);
@@ -238,9 +280,124 @@ function show(i) {
     say(FINISHED_MESSAGE, true);
     return;
   }
+  if (STEPS[i].type === 'game') {
+    document.body.className = 'theme-' + STEPS[i].theme + ' mode-game';
+    newGame();
+    return;
+  }
   document.body.className = 'theme-' + STEPS[i].theme;
   say('');
   input.focus();
+}
+
+async function advance() {
+  document.body.classList.add('swapping');
+  await wait(450);
+  show(++step);
+  save();
+  document.body.classList.remove('swapping');
+}
+
+/* ───────── Tic-tac-toe ───────── */
+const boardEl = document.getElementById('board');
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const cellEls = [];
+for (let i = 0; i < 9; i++) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.addEventListener('click', () => playerMove(i));
+  boardEl.appendChild(b);
+  cellEls.push(b);
+}
+let cells = Array(9).fill(''), gameLocked = true, gamesPlayed = 0;
+try { gamesPlayed = parseInt(localStorage.getItem(SAVE_KEY + '-games'), 10) || 0; } catch (e) {}
+
+const winLine = c => LINES.find(([a, b, d]) => c[a] && c[a] === c[b] && c[a] === c[d]);
+const empties = c => c.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const completes = (c, i, who) => { const n = c.slice(); n[i] = who; return !!winLine(n); };
+
+function computerChoice() {
+  const open = empties(cells);
+  const attempt = gamesPlayed + 1;
+  if (attempt >= EASY_WIN_FROM_ATTEMPT) {
+    // Throw the game: never finish a line, never block, and stay out of
+    // the player's way so their lines stay open.
+    const cost = i => {
+      if (completes(cells, i, 'O')) return 1e6;
+      if (completes(cells, i, 'X')) return 1e5;
+      let c = 0;
+      for (const l of LINES) {
+        if (!l.includes(i)) continue;
+        const xs = l.filter(j => cells[j] === 'X').length;
+        const os = l.filter(j => cells[j] === 'O').length;
+        if (!os) c += 10 + 30 * xs;   // would spoil a line the player could still use
+        if (os && !xs) c += 200;      // would give the computer two in a row
+      }
+      return c;
+    };
+    const costs = open.map(i => ({ i, c: cost(i) }));
+    const best = Math.min(...costs.map(m => m.c));
+    return pick(costs.filter(m => m.c === best).map(m => m.i));
+  }
+  // Earlier attempts: tries, but gets sloppier each game.
+  const takeWin = [1, 1, 1, .6, .3][attempt - 1];
+  const block   = [.8, .65, .5, .35, .2][attempt - 1];
+  const wins = open.filter(i => completes(cells, i, 'O'));
+  if (wins.length && Math.random() < takeWin) return pick(wins);
+  const blocks = open.filter(i => completes(cells, i, 'X'));
+  if (blocks.length && Math.random() < block) return pick(blocks);
+  return pick(open);
+}
+
+function place(i, who) {
+  cells[i] = who;
+  cellEls[i].textContent = who === 'X' ? '✕' : '◯';
+  cellEls[i].className = who.toLowerCase() + ' placed';
+  cellEls[i].disabled = true;
+  cellEls[i].setAttribute('aria-label', who);
+}
+
+function newGame() {
+  cells = Array(9).fill('');
+  cellEls.forEach((b, i) => {
+    b.textContent = ''; b.className = ''; b.disabled = false;
+    b.setAttribute('aria-label', 'Empty square ' + (i + 1));
+  });
+  gameLocked = false;
+  say(GAME_TEXT.start);
+}
+
+// Returns true if the game is over.
+async function settle() {
+  const line = winLine(cells);
+  if (!line && empties(cells).length) return false;
+  gameLocked = true;
+  cellEls.forEach(b => b.disabled = true);
+  if (line) line.forEach(i => cellEls[i].classList.add('win'));
+  const playerWon = line && cells[line[0]] === 'X';
+  if (!playerWon) {
+    gamesPlayed++;
+    try { localStorage.setItem(SAVE_KEY + '-games', gamesPlayed); } catch (e) {}
+  }
+  say(playerWon ? GAME_TEXT.win : line ? GAME_TEXT.lose : GAME_TEXT.tie, playerWon);
+  await wait(playerWon ? 1800 : 1900);
+  if (playerWon) await advance(); else newGame();
+  return true;
+}
+
+async function playerMove(i) {
+  if (gameLocked || cells[i]) return;
+  place(i, 'X');
+  if (await settle()) return;
+  gameLocked = true;
+  say('');
+  await wait(550);
+  place(computerChoice(), 'O');
+  if (await settle()) return;
+  gameLocked = false;
+  if (gamesPlayed + 1 >= EASY_WIN_FROM_ATTEMPT)
+    empties(cells).filter(j => completes(cells, j, 'X')).forEach(j => cellEls[j].classList.add('hint'));
 }
 
 box.addEventListener('submit', async e => {
@@ -254,12 +411,8 @@ box.addEventListener('submit', async e => {
     busy = true;
     replay('right');
     say(s.right || '', true);
-    await wait(s.right ? 1100 : 450);
-    document.body.classList.add('swapping');
-    await wait(450);
-    show(++step);
-    save();
-    document.body.classList.remove('swapping');
+    await wait(s.right ? 900 + 35 * s.right.length : 450);
+    await advance();
     busy = false;
   } else {
     replay('wrong');
