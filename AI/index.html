@@ -161,6 +161,38 @@
   .theme-plain .defeat:hover { background: #343a42; }
   .theme-plain .defeat:active { translate: 4px 4px; box-shadow: 2px 2px 0 #9aa0a8; }
 
+  /* ───────── Theme: terminal (fully computer) ───────── */
+  body.theme-terminal {
+    font-family: 'JetBrains Mono', ui-monospace, Consolas, 'Courier New', monospace;
+    color: #46f08a; background: #050a07;
+    background-image: repeating-linear-gradient(0deg, rgba(70, 240, 138, .05) 0 1px, transparent 1px 3px);
+  }
+  .theme-terminal .box { border: 1px solid #46f08a; background: #050a07; }
+  .theme-terminal .box::before { content: '>'; align-self: center; padding-left: 16px; font-size: 1.15rem; }
+  .theme-terminal .box input { font-size: 1.15rem; padding: 14px 12px; caret-color: #46f08a; caret-shape: block; }
+  .theme-terminal .box button { font-size: 1.15rem; border-left: 1px solid #46f08a; }
+  .theme-terminal .box button:hover, .theme-terminal .buy:hover { background: #46f08a; color: #050a07; }
+  .theme-terminal .buy { border: 1px solid #46f08a; background: transparent; color: inherit; text-transform: uppercase; }
+  .theme-terminal .buy::before { content: '[ '; }
+  .theme-terminal .buy::after  { content: ' ]'; }
+
+  .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
+  .buy[hidden] { display: none; }
+
+  .popup {
+    position: fixed; inset: 0; z-index: 10; padding: 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .75);
+  }
+  .popup[hidden] { display: none; }
+  .popup-inner { position: relative; animation: pop .3s both; }
+  .popup img { display: block; max-width: 84vw; max-height: 84vh; max-height: 84dvh; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); }
+  .popup-close {
+    position: absolute; top: 8px; right: 8px; width: 40px; height: 40px;
+    border: 2px solid #fff; border-radius: 50%; background: rgba(0, 0, 0, .7); color: #fff;
+    font: 600 20px/1 system-ui, sans-serif; cursor: pointer;
+  }
+
   .defeat {
     width: min(560px, 100%); margin-top: 18px; padding: 34px 20px;
     font: inherit; font-weight: 600; font-size: clamp(1.3rem, 4.6vw, 2rem);
@@ -209,7 +241,15 @@
   <div class="board" id="board" role="group" aria-label="Tic-tac-toe board"></div>
   <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
   <button type="button" class="defeat" id="defeat" hidden></button>
+  <button type="button" class="buy" id="buy" hidden></button>
 </main>
+
+<div class="popup" id="popup" role="dialog" aria-modal="true" aria-label="Advertisement" hidden>
+  <div class="popup-inner">
+    <img id="popup-img" alt="">
+    <button type="button" class="popup-close" id="popup-close" aria-label="Close">✕</button>
+  </div>
+</div>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════
@@ -221,6 +261,9 @@
      right   : (optional) shown briefly before moving on
      defeat  : (optional) text for a giant button that moves on.
                With no answers listed, it is the only way forward.
+     popup   : (optional) { label, image, alt, reopens } — a button
+               that pops up a picture. Closing it makes it pop up
+               again, "reopens" times (Infinity = forever).
    A step of { type: 'game' } is the tic-tac-toe game; winning it
    moves on to the next step.
    ═══════════════════════════════════════════════════════════════ */
@@ -247,6 +290,17 @@ const STEPS = [
     wrong: 'looks like I win again!',
     defeat: 'CLICK HERE TO ADMIT DEFEAT',
   },
+  {
+    theme: 'terminal',
+    answers: [],
+    wrong: 'try again',
+    popup: {
+      label: 'buy this',
+      reopens: Infinity,
+      image: '/AI/ad.webp',
+      alt: 'Parody advertisement: "Introducing AI for Kids! The Ultimate Screen Companion. Only $99.99! And you never have to do art or think for yourself again! Click here to buy it now and watch more ads."',
+    },
+  },
 ];
 
 // Tic-tac-toe: the computer goes easy from this attempt onward, so the
@@ -265,6 +319,9 @@ const box = document.getElementById('box');
 const input = document.getElementById('answer');
 const feedback = document.getElementById('feedback');
 const defeat = document.getElementById('defeat');
+const buy = document.getElementById('buy');
+const popup = document.getElementById('popup');
+const popupImg = document.getElementById('popup-img');
 const SAVE_KEY = 'mcrae-ai-step';
 let step = 0, busy = false;
 
@@ -301,6 +358,11 @@ function show(i) {
   const d = i < STEPS.length && STEPS[i].defeat;
   defeat.hidden = !d;
   defeat.textContent = d || '';
+  const pu = i < STEPS.length && STEPS[i].popup;
+  buy.hidden = !pu;
+  buy.textContent = pu ? pu.label : '';
+  if (pu) new Image().src = pu.image; // load it ahead of the click
+  closePopup();
   if (i >= STEPS.length) {
     document.body.className = 'theme-' + STEPS[STEPS.length - 1].theme + ' done';
     say(FINISHED_MESSAGE, true);
@@ -323,6 +385,44 @@ async function advance() {
   save();
   document.body.classList.remove('swapping');
 }
+
+let popupTimer = 0, reopensLeft = 0;
+function openPopup(first) {
+  const pu = STEPS[step].popup;
+  popupImg.src = pu.image;
+  popupImg.alt = pu.alt || '';
+  // Each comeback lands somewhere slightly different, like a real pop-up.
+  const r = n => (first ? 0 : (Math.random() * 2 - 1) * n).toFixed(1);
+  popup.firstElementChild.style.translate = r(6) + 'vw ' + r(6) + 'vh';
+  popup.hidden = true;
+  void popup.offsetWidth; // restart the pop animation
+  popup.hidden = false;
+  document.getElementById('popup-close').focus();
+}
+// Fully dismiss (used when the step changes).
+function closePopup() {
+  clearTimeout(popupTimer);
+  popup.hidden = true;
+}
+// The player tried to close it. It comes back.
+function dismissPopup() {
+  if (popup.hidden) return;
+  popup.hidden = true;
+  if (reopensLeft > 0) {
+    reopensLeft--;
+    popupTimer = setTimeout(() => openPopup(false), 450);
+  } else {
+    buy.focus();
+  }
+}
+buy.addEventListener('click', () => {
+  const n = STEPS[step].popup.reopens;
+  reopensLeft = n == null ? 0 : n;
+  openPopup(true);
+});
+document.getElementById('popup-close').addEventListener('click', dismissPopup);
+popup.addEventListener('click', e => { if (e.target === popup) dismissPopup(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') dismissPopup(); });
 
 defeat.addEventListener('click', async () => {
   if (busy) return;
