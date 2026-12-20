@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { overflow: hidden; transition: opacity .45s ease; }
+  body.swapping { opacity: 0; }
+
+  .stage {
+    position: relative; z-index: 2;
+    min-height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .box { display: flex; width: min(560px, 100%); }
+  .box input {
+    flex: 1; min-width: 0;
+    font: inherit; font-size: 1.5rem;
+    border: 0; outline: 0; background: transparent; color: inherit;
+    padding: 22px 26px;
+  }
+  .box button {
+    font: inherit; font-size: 1.5rem; cursor: pointer;
+    border: 0; background: transparent; color: inherit;
+    padding: 0 24px;
+  }
+  .feedback {
+    min-height: 3.2em; margin: 22px 0 0;
+    width: min(560px, 100%);
+    text-align: center; font-size: 1.15rem; line-height: 1.4;
+    opacity: 0; transform: translateY(-6px);
+    transition: opacity .25s ease, transform .25s ease;
+  }
+  .feedback.show { opacity: 1; transform: none; }
+  .decor { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; display: none; }
+
+  @keyframes shake {
+    10%, 90% { transform: translateX(-2px) rotate(-.5deg); }
+    20%, 80% { transform: translateX(5px) rotate(.8deg); }
+    30%, 50%, 70% { transform: translateX(-9px) rotate(-1deg); }
+    40%, 60% { transform: translateX(9px) rotate(1deg); }
+  }
+  @keyframes pop {
+    40% { transform: scale(1.06); }
+    100% { transform: scale(1); }
+  }
+  .box.wrong { animation: shake .5s both; }
+  .box.right { animation: pop .45s both; }
+
+  /* ───────── Theme: whimsy ───────── */
+  body.theme-whimsy {
+    font-family: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+    color: #4a3f6b;
+    background: linear-gradient(180deg, #bfe6ff 0%, #dff3ff 38%, #fff3fb 72%, #ffe9d6 100%);
+  }
+  .theme-whimsy .decor-whimsy { display: block; }
+  .theme-whimsy .box {
+    background: #fff;
+    border: 4px solid #4a3f6b;
+    border-radius: 26px;
+    box-shadow: 0 10px 0 #ff9ecb, 0 26px 44px rgba(120, 100, 190, .25);
+    transition: box-shadow .2s ease, translate .2s ease;
+  }
+  .theme-whimsy .box:focus-within {
+    translate: 0 -3px;
+    box-shadow: 0 13px 0 #ffb84d, 0 30px 50px rgba(120, 100, 190, .3);
+  }
+  .theme-whimsy .box input { caret-color: #ff6fae; font-weight: 500; }
+  .theme-whimsy .box button {
+    margin: 8px; padding: 0 20px; border-radius: 16px;
+    background: #ffd166; border: 3px solid #4a3f6b; font-weight: 600;
+    transition: transform .15s ease, background .15s ease;
+  }
+  .theme-whimsy .box button:hover { transform: rotate(-6deg) scale(1.08); background: #ffb84d; }
+  .theme-whimsy .box.right { border-color: #2fae7a; box-shadow: 0 10px 0 #8fe3b9, 0 26px 44px rgba(60, 180, 130, .3); }
+  .theme-whimsy .feedback { font-weight: 500; color: #c2417a; }
+  .theme-whimsy .feedback.good { color: #1f8f62; }
+
+  .cloud {
+    position: absolute; left: -260px;
+    width: 200px; height: 60px; border-radius: 60px;
+    background: #fff; opacity: .9;
+    filter: drop-shadow(0 8px 10px rgba(130, 160, 220, .18));
+    animation: drift linear infinite;
+  }
+  .cloud::before, .cloud::after {
+    content: ''; position: absolute; background: #fff; border-radius: 50%;
+  }
+  .cloud::before { width: 90px; height: 90px; top: -45px; left: 28px; }
+  .cloud::after  { width: 70px; height: 70px; top: -30px; right: 30px; }
+  @keyframes drift { to { transform: translateX(calc(100vw + 520px)); } }
+
+  .bubble {
+    position: absolute; bottom: -80px; border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, .85);
+    background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.9), rgba(255,255,255,.12) 60%);
+    animation: rise ease-in infinite;
+  }
+  @keyframes rise {
+    0%   { transform: translate(0, 0); opacity: 0; }
+    10%  { opacity: .9; }
+    50%  { transform: translate(26px, -55vh); }
+    100% { transform: translate(-18px, -115vh); opacity: 0; }
+  }
+  .star {
+    position: absolute; font-size: 28px; line-height: 1;
+    animation: twinkle 3s ease-in-out infinite;
+  }
+  @keyframes twinkle {
+    0%, 100% { transform: scale(.7) rotate(0deg); opacity: .45; }
+    50%      { transform: scale(1.15) rotate(20deg); opacity: 1; }
+  }
+
+  /* ───────── Theme: terminal (placeholder for step 2) ───────── */
+  body.theme-terminal {
+    font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+    color: #5dff9a; background: #06110b;
+  }
+  .theme-terminal .box { border: 1px solid #5dff9a; box-shadow: 0 0 24px rgba(93, 255, 154, .25); }
+  .theme-terminal .box::before { content: '>'; align-self: center; padding-left: 20px; font-size: 1.5rem; }
+  .theme-terminal .box input { padding-left: 14px; caret-color: #5dff9a; }
+  .theme-terminal .feedback { color: #ff6b6b; }
+  .theme-terminal .feedback.good { color: #5dff9a; }
+
+  /* ───────── Finished ───────── */
+  body.done .box { display: none; }
+  body.done .feedback { font-size: 2rem; }
+
+  @media (max-width: 480px) {
+    .box input { font-size: 1.2rem; padding: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cloud, .bubble, .star, .box.wrong, .box.right { animation: none; }
+    .bubble { display: none; }
+    .cloud { left: 10%; }
+  }
+</style>
+</head>
+<body class="theme-whimsy">
+
+<div class="decor decor-whimsy" aria-hidden="true">
+  <div class="cloud" style="top:12%; animation-duration:70s; animation-delay:-20s"></div>
+  <div class="cloud" style="top:30%; scale:.6; animation-duration:95s; animation-delay:-60s"></div>
+  <div class="cloud" style="top:68%; scale:.8; animation-duration:82s; animation-delay:-5s"></div>
+  <div class="cloud" style="top:84%; scale:.5; animation-duration:110s; animation-delay:-80s"></div>
+  <div class="bubble" style="left:8%;  width:44px; height:44px; animation-duration:14s"></div>
+  <div class="bubble" style="left:24%; width:22px; height:22px; animation-duration:11s; animation-delay:-4s"></div>
+  <div class="bubble" style="left:47%; width:30px; height:30px; animation-duration:17s; animation-delay:-9s"></div>
+  <div class="bubble" style="left:71%; width:54px; height:54px; animation-duration:19s; animation-delay:-2s"></div>
+  <div class="bubble" style="left:90%; width:26px; height:26px; animation-duration:12s; animation-delay:-7s"></div>
+  <div class="star" style="top:18%; left:16%; color:#ffb84d">✦</div>
+  <div class="star" style="top:24%; left:80%; color:#ff9ecb; animation-delay:-1s">✦</div>
+  <div class="star" style="top:74%; left:22%; color:#9d8cff; animation-delay:-2s">✦</div>
+  <div class="star" style="top:62%; left:86%; color:#6fd3c1; animation-delay:-.5s">✦</div>
+</div>
+
+<main class="stage">
+  <form class="box" id="box" autocomplete="off">
+    <input id="answer" type="text" aria-label="Your answer"
+           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus>
+    <button type="submit" aria-label="Submit">➜</button>
+  </form>
+  <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+</main>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   EDIT HERE — one entry per question, in order.
+     theme   : which look to use (a "theme-___" block in the CSS above)
+     answers : every accepted answer. Capitals, punctuation and
+               extra spaces are ignored when checking.
+     wrong   : what to say when the answer is incorrect
+     right   : (optional) shown briefly before moving on
+   ═══════════════════════════════════════════════════════════════ */
+const STEPS = [
+  {
+    theme: 'whimsy',
+    answers: ['answer one'],
+    wrong: 'Hmm, not quite — try again!',
+    right: 'Yes! ✨',
+  },
+  {
+    theme: 'terminal',
+    answers: ['answer two'],
+    wrong: 'ACCESS DENIED',
+    right: 'ACCESS GRANTED',
+  },
+];
+const FINISHED_MESSAGE = 'You did it! 🎉';
+
+/* ─────────────────────────────────────────────────────────────── */
+const box = document.getElementById('box');
+const input = document.getElementById('answer');
+const feedback = document.getElementById('feedback');
+let step = 0, busy = false;
+
+const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function say(text, good) {
+  feedback.textContent = text;
+  feedback.classList.toggle('good', !!good);
+  feedback.classList.toggle('show', !!text);
+}
+
+function replay(cls) {
+  box.classList.remove('wrong', 'right');
+  void box.offsetWidth; // restart the animation
+  box.classList.add(cls);
+}
+
+function show(i) {
+  box.classList.remove('wrong', 'right');
+  input.value = '';
+  if (i >= STEPS.length) {
+    document.body.classList.add('done');
+    say(FINISHED_MESSAGE, true);
+    return;
+  }
+  document.body.className = 'theme-' + STEPS[i].theme;
+  say('');
+  input.focus();
+}
+
+box.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (busy) return;
+  const guess = clean(input.value);
+  if (!guess) return;
+  const s = STEPS[step];
+
+  if (s.answers.map(clean).includes(guess)) {
+    busy = true;
+    replay('right');
+    say(s.right || '', true);
+    await wait(s.right ? 1100 : 450);
+    document.body.classList.add('swapping');
+    await wait(450);
+    show(++step);
+    document.body.classList.remove('swapping');
+    busy = false;
+  } else {
+    replay('wrong');
+    say(s.wrong);
+    input.select();
+  }
+});
+
+input.addEventListener('input', () => { if (!busy) say(''); });
+</script>
+</body>
+</html>
