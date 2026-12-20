@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>System Control Panel</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#000;--panel:#090b0f;--head:#11141a;--line:#474e5c;--text:#d3d9e6;--dim:#5d6575;--red:#ff3b4e;--green:#3dff8b;--amber:#ffb020}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center;padding:12px}
+button{font:inherit;color:inherit;cursor:pointer}
+.ok{color:var(--green)}.bad{color:var(--red)}.amber{color:var(--amber)}.dim{color:var(--dim)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#panel{--t:0;position:relative;width:min(960px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--panel);
+  border:1px solid var(--line);overflow:hidden;
+  box-shadow:0 0 calc(50px + var(--t)*90px) rgba(255,25,45,calc(.14 + var(--t)*.5));transition:box-shadow .3s}
+#panel.win{box-shadow:0 0 110px rgba(61,255,139,.4)}
+#panel.shake{animation:shake .28s}
+@keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(7px)}75%{transform:translateX(-4px)}}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--head);
+  border-bottom:1px solid var(--line);letter-spacing:.12em;font-size:14px}
+header .btns{display:flex;gap:8px}
+#restart,#close{width:44px;height:36px;background:none;border:1px solid var(--line);font-size:18px}
+.warn{padding:9px 14px;color:var(--red);font-size:12px;letter-spacing:.14em;border-bottom:1px solid #1d2129}
+.status{padding:10px 14px;border-bottom:1px solid #2a2f39;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.row{display:flex;gap:10px;font-size:14px;letter-spacing:.12em;line-height:1.7}
+.row .k{width:100px;color:var(--dim)}
+.row.active .k{color:var(--text)}
+.row.active .k::before{content:"\25B8 ";color:var(--amber)}
+.trace{text-align:right;font-size:12px;letter-spacing:.14em;color:var(--dim)}
+.pips{display:flex;gap:5px;margin-top:6px;justify-content:flex-end}
+.pips i{width:22px;height:12px;border:1px solid var(--line)}
+.pips i.on{background:var(--red);border-color:var(--red)}
+#scan{position:absolute;left:0;right:0;top:0;height:4px;background:var(--red);box-shadow:0 0 24px 8px rgba(255,40,60,.55);
+  opacity:0;pointer-events:none;z-index:5}
+</style>
+<div id="panel">
+  <header><span>SYSTEM CONTROL PANEL</span><span class="btns"><button id="restart" aria-label="Restart">&#8635;</button><button id="close" aria-label="Close">&#10005;</button></span></header>
+  <div class="warn">RESTRICTED ACCESS &middot; AUTHORIZED PERSONNEL ONLY</div>
+  <div class="status">
+    <div>
+      <div class="row" id="r-status"><span class="k">STATUS</span><span class="v bad">LOCKED</span></div>
+      <div class="row" id="r-operator"><span class="k">OPERATOR</span><span class="v">UNKNOWN</span></div>
+      <div class="row" id="r-override"><span class="k">OVERRIDE</span><span class="v bad">DISABLED</span></div>
+    </div>
+    <div class="trace">TRACE<div class="pips" id="pips"></div></div>
+  </div>
+
+<style>
+#term{padding:14px;display:flex;flex-direction:column;gap:12px;min-height:380px}
+#log{font-size:16px;min-height:22px}
+.cur{animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.hint{font-size:13px;color:var(--dim);line-height:1.5}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px 0}
+.center p{margin:0;color:var(--dim);font-size:14px;line-height:1.6;max-width:46ch}
+.big{font-size:30px;font-weight:700;letter-spacing:.14em}
+.btn{padding:16px 28px;min-height:60px;background:none;border:1px solid var(--text);letter-spacing:.16em;font-size:16px}
+.btn:active{background:var(--text);color:#000}
+#stage{flex:1;display:flex;flex-direction:column;gap:12px}
+/* step 1 */
+#target{font-size:34px;font-weight:700;letter-spacing:.22em}
+#target .dim{font-size:14px;font-weight:400;letter-spacing:.1em}
+#target .done{color:var(--green)}#target .next{border-bottom:3px solid var(--amber)}
+#banner{font-size:13px;letter-spacing:.12em;color:var(--dim);padding:8px 10px;border:1px solid #2a2f39}
+#banner.warnb{color:var(--amber);border-color:var(--amber)}
+#banner.scanb{color:#000;background:var(--red);border-color:var(--red);font-weight:700}
+#keys{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.key{height:66px;background:#12161d;border:1px solid var(--line);font-size:26px;font-weight:500;text-transform:uppercase}
+.key.good{background:var(--green);color:#000}
+#keys.locked .key{opacity:.35}
+/* step 2 */
+#arena{position:relative;height:230px;border:1px solid #2a2f39;background:repeating-linear-gradient(90deg,#0c0f14 0 39px,#11151c 39px 40px);overflow:hidden}
+#goal{position:absolute;right:0;top:0;bottom:0;width:56px;display:flex;align-items:center;justify-content:center;
+  writing-mode:vertical-rl;letter-spacing:.3em;font-size:13px;color:var(--green);border-left:1px dashed var(--green);background:rgba(61,255,139,.08)}
+.fw{position:absolute;background:var(--red);box-shadow:0 0 14px rgba(255,40,60,.6)}
+#pk{position:absolute;left:0;top:0;width:40px;height:40px;border-radius:50%;background:var(--green);box-shadow:0 0 18px rgba(61,255,139,.8)}
+#pk::after{content:"";position:absolute;inset:-14px}
+/* step 3 */
+#bay{display:flex;flex-direction:column;align-items:center;gap:14px}
+#socket{position:relative;width:200px;height:110px;border:2px dashed var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;letter-spacing:.1em}
+#socket .shape{font-size:34px;line-height:1;opacity:.5}
+#socket.open{border-color:var(--green)}
+#shut{position:absolute;inset:0;background:repeating-linear-gradient(45deg,#2a0b10 0 10px,#190609 10px 20px);display:flex;align-items:center;justify-content:center;
+  color:var(--red);font-weight:700;letter-spacing:.2em;transition:transform .18s}
+#socket.open #shut{transform:translateY(-100%)}
+#socket{overflow:hidden}
+#tbar{width:200px;height:6px;background:#1a1e26}#tbar i{display:block;height:100%;background:var(--green)}
+#tray{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%}
+.chip{height:84px;background:#12161d;border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;letter-spacing:.06em;position:relative;z-index:2}
+.chip .shape{font-size:30px;line-height:1}
+.chip.back{transition:transform .2s}
+.chip.used{opacity:.25;pointer-events:none}
+/* ai switch */
+.sw-label{font-size:24px;font-weight:700;letter-spacing:.18em}
+#sw{position:relative;width:180px;height:84px;border-radius:42px;background:rgba(61,255,139,.15);border:2px solid var(--green);padding:0;transition:background .25s,border-color .25s}
+#sw .knob{position:absolute;top:7px;left:7px;width:66px;height:66px;border-radius:50%;background:var(--green);transition:transform .25s,background .25s;transform:translateX(96px)}
+#sw.off{background:rgba(255,59,78,.12);border-color:var(--red)}
+#sw.off .knob{transform:none;background:var(--red)}
+#sw-state{font-size:14px;letter-spacing:.16em}
+</style>
+  <div id="term">
+    <div id="log">&gt; awaiting input<span class="cur">_</span></div>
+    <div id="stage"></div>
+  </div>
+  <div id="scan"></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const stageEl=$('#stage'),logEl=$('#log'),panel=$('#panel'),scan=$('#scan');
+const MAX=5;
+const WORDS=['admin','robot','ghost','pixel','laser','cloud','ninja','turbo','magic','storm','cyber','sneak','rocket','secret','dragon','puzzle'];
+const CHIPS=[{n:'KEY.EXE',g:'\u25C6',c:'#ffb020'},{n:'GHOST.EXE',g:'\u25CF',c:'#7fd4ff'},{n:'ZAP.EXE',g:'\u25B2',c:'#3dff8b'},{n:'WORM.EXE',g:'\u25A0',c:'#ff7ad9'}];
+let S={stage:0,trace:0,over:false,lvl:1},raf=0,timers=[];
+
+// Progress is saved in this browser (cleared by /AI?reset on the main page).
+const SAVE_KEY='mcrae-ai-step-hack';
+const save=()=>{try{localStorage.setItem(SAVE_KEY,JSON.stringify({stage:S.stage,lvl:S.lvl}))}catch(e){}};
+// Messages to the page this panel is embedded in.
+const tell=msg=>{if(window.parent!==window)window.parent.postMessage('mcrae-hack:'+msg,location.origin)};
+
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function later(fn,ms){timers.push(setTimeout(fn,ms))}
+function stopAll(){cancelAnimationFrame(raf);raf=0;timers.forEach(clearTimeout);timers=[];scan.style.opacity=0}
+function log(t,c=''){logEl.className=c;logEl.innerHTML='&gt; '+t+'<span class="cur">_</span>'}
+function setRow(id,text,cls){const v=$('#r-'+id+' .v');v.textContent=text;v.className='v '+cls}
+function rows(n=S.stage){
+  setRow('operator',n>=2?'ADMIN':'UNKNOWN',n>=2?'ok':'');
+  setRow('status',n>=4?'UNLOCKED':n>=3?'BYPASSED':'LOCKED',n>=4?'ok':n>=3?'amber':'bad');
+  setRow('override',n>=4?'ENABLED':'DISABLED',n>=4?'ok':'bad');
+  [['operator',1],['status',2],['override',3]].forEach(([id,k])=>$('#r-'+id).classList.toggle('active',n===k));
+}
+function drawTrace(){
+  $('#pips').innerHTML=Array.from({length:MAX},(_,i)=>`<i class="${i<S.trace?'on':''}"></i>`).join('');
+  panel.style.setProperty('--t',S.trace/MAX);
+}
+function hit(msg){
+  if(S.over)return;
+  S.trace++;drawTrace();log(msg,'bad');
+  panel.classList.remove('shake');void panel.offsetWidth;panel.classList.add('shake');
+  if(S.trace>=MAX)lose();
+}
+function lose(){
+  S.over=true;stopAll();log('trace complete','bad');
+  stageEl.innerHTML=`<div class="center"><div class="big bad">CONNECTION LOST</div><p>Security traced you. This step starts over.</p><button class="btn" id="retry">TRY AGAIN</button></div>`;
+  $('#retry').onclick=()=>{S.trace=0;go(S.stage)};
+}
+function go(n){
+  stopAll();S.stage=n;S.over=false;if(n!==2)S.lvl=1;panel.classList.toggle('win',n>=4);rows();drawTrace();save();
+  [intro,s1,s2,s3,book,aiSwitch][n]();
+}
+
+function intro(){
+  log('awaiting input');
+  stageEl.innerHTML=`<div class="center"><p>Break in using three steps: type the passwords, sneak past the firewalls, then load your programs. Don't let the TRACE bar fill up.</p><button class="btn" id="start">TAP TO CONNECT</button></div>`;
+  $('#start').onclick=()=>{S.trace=0;go(1)};
+}
+
+/* STEP 1: type passwords, stop while the scanner sweeps */
+function s1(){
+  const words=shuffle(WORDS).slice(0,3);let wi=0,pos=0,scanning=false;
+  log('who are you? enter 3 passwords');
+  stageEl.innerHTML=`<div class="hint">STEP 1 OF 3 &middot; Tap the letters to type each password. Hands off while the scanner runs!</div><div id="target"></div><div id="banner"></div><div id="keys"></div>`;
+  const keys=$('#keys'),banner=$('#banner');
+  function drawWord(){
+    $('#target').innerHTML=`<span class="dim">password ${wi+1}/3 &gt;</span> `+[...words[wi]].map((ch,i)=>`<span class="${i<pos?'done':i===pos?'next':''}">${ch.toUpperCase()}</span>`).join('');
+  }
+  function drawKeys(){
+    const set=[...new Set(words[wi])];
+    const pool=shuffle([...'abcdefghijklmnopqrstuvwxyz'].filter(c=>!set.includes(c)));
+    keys.innerHTML=shuffle([...set,...pool.slice(0,10-set.length)]).map(c=>`<button class="key" data-c="${c}">${c}</button>`).join('');
+  }
+  keys.addEventListener('pointerdown',e=>{
+    const b=e.target.closest('.key');if(!b||S.over)return;e.preventDefault();
+    if(scanning){hit('the scanner saw you! wait for it to finish');return}
+    if(b.dataset.c!==words[wi][pos]){hit('wrong key');return}
+    pos++;b.classList.add('good');setTimeout(()=>b.classList.remove('good'),160);
+    if(pos===words[wi].length){
+      wi++;pos=0;
+      if(wi===3){stopAll();rows(2);log('operator identified: ADMIN','ok');keys.classList.add('locked');later(()=>go(2),1200);return}
+      log('password accepted','ok');drawKeys();
+    }
+    drawWord();
+  });
+  drawWord();drawKeys();
+  let phase='quiet',until=performance.now()+6500,t0=0;
+  (function loop(now){
+    if(phase==='quiet'){banner.className='';banner.textContent='SCANNER: SLEEPING';if(now>until){phase='warn';until=now+2700}}
+    else if(phase==='warn'){banner.className='warnb';banner.textContent='SCAN IN '+Math.ceil((until-now)/900)+' \u2026 GET READY TO STOP';
+      if(now>until){phase='sweep';t0=now;until=now+1800;scanning=true;keys.classList.add('locked')}}
+    else{banner.className='scanb';banner.textContent='SCANNING \u2014 HANDS OFF!';scan.style.opacity=1;scan.style.top=((now-t0)/1800*100)+'%';
+      if(now>until){phase='quiet';until=now+4500+Math.random()*2000;scanning=false;keys.classList.remove('locked');scan.style.opacity=0}}
+    raf=requestAnimationFrame(loop);
+  })(performance.now());
+}
+
+/* STEP 2: drag the packet past moving firewalls */
+const LAYERS=[{n:2,sp:1.0,bh:.36},{n:3,sp:1.2,bh:.40},{n:4,sp:1.4,bh:.42},{n:4,sp:1.9,bh:.46},{n:5,sp:2.2,bh:.48}];
+function s2(){
+  const lv=S.lvl,L=LAYERS[lv-1];
+  log(`sneak the packet past firewall layer ${lv} of 5`);
+  stageEl.innerHTML=`<div class="hint">STEP 2 OF 3 &middot; LAYER ${lv} OF 5 &middot; Put your finger on the green packet and drag it to EXIT. Wait in the gaps while the red firewalls pass.</div><div id="arena"><div id="goal">EXIT</div><div id="pk"></div></div>`;
+  const arena=$('#arena'),pk=$('#pk'),W=arena.clientWidth,H=arena.clientHeight,R=20,BW=38,BH=H*L.bh;
+  const cols=Array.from({length:L.n},(_,i)=>({x:W*(.08+.8*(i+1)/(L.n+1)),sp:L.sp*(1+Math.random()*.25),ph:Math.random()*6,y:0}));
+  cols.forEach(c=>{c.el=document.createElement('div');c.el.className='fw';c.el.style.cssText=`width:${BW}px;height:${BH}px;left:${c.x}px`;arena.appendChild(c.el)});
+  const pockets=[40,...cols.slice(1).map((c,i)=>(cols[i].x+BW+c.x)/2)];
+  let p={x:40,y:H/2},f={...p},drag=false,safeUntil=0,last=performance.now();
+  const at=e=>{const r=arena.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+  pk.addEventListener('pointerdown',e=>{e.preventDefault();drag=true;pk.setPointerCapture(e.pointerId);f=at(e)});
+  pk.addEventListener('pointermove',e=>{if(drag)f=at(e)});
+  const end=()=>{drag=false};pk.addEventListener('pointerup',end);pk.addEventListener('pointercancel',end);
+  (function loop(now){
+    const dt=Math.min(.05,(now-last)/1000);last=now;
+    cols.forEach(c=>{c.y=(H-BH)*(.5+.5*Math.sin(now/1000*c.sp+c.ph));c.el.style.top=c.y+'px'});
+    if(drag){const dx=f.x-p.x,dy=f.y-p.y,d=Math.hypot(dx,dy),m=650*dt;if(d>m){p.x+=dx/d*m;p.y+=dy/d*m}else{p.x=f.x;p.y=f.y}}
+    p.x=Math.max(R,Math.min(W-R,p.x));p.y=Math.max(R,Math.min(H-R,p.y));
+    if(now>safeUntil)for(let i=0;i<cols.length;i++){
+      const c=cols[i],cx=Math.max(c.x,Math.min(p.x,c.x+BW)),cy=Math.max(c.y,Math.min(p.y,c.y+BH));
+      if(Math.hypot(p.x-cx,p.y-cy)<R){drag=false;p={x:pockets[i],y:H/2};f={...p};safeUntil=now+700;hit('firewall hit! bumped back');break}
+    }
+    pk.style.transform=`translate(${p.x-R}px,${p.y-R}px)`;
+    if(S.over)return;
+    if(p.x>W-56){
+      stopAll();
+      if(lv<LAYERS.length){S.lvl=lv+1;log(`layer ${lv} bypassed`,'ok');later(()=>go(2),900)}
+      else{rows(3);log('all firewalls bypassed','ok');later(()=>go(3),1100)}
+      return;
+    }
+    raf=requestAnimationFrame(loop);
+  })(performance.now());
+}
+
+/* STEP 3: drag the right program into the port while it is open */
+function s3(){
+  const need=shuffle(CHIPS).slice(0,3);let ni=0,open=false;
+  stageEl.innerHTML=`<div class="hint">STEP 3 OF 3 &middot; Drag the program the port asks for into the port. Only drop it while the port is OPEN.</div>
+    <div id="bay"><div id="socket"><span class="shape"></span><span class="name"></span><div id="shut">CLOSED</div></div><div id="tbar"><i></i></div>
+    <div id="tray">${shuffle(CHIPS).map(c=>`<div class="chip" data-n="${c.n}"><span class="shape" style="color:${c.c}">${c.g}</span>${c.n}</div>`).join('')}</div></div>`;
+  const socket=$('#socket'),bar=$('#tbar i');
+  function ask(){const c=need[ni];socket.querySelector('.shape').textContent=c.g;socket.querySelector('.shape').style.color=c.c;
+    socket.querySelector('.name').textContent=c.n;log(`port ${ni+1}/3 requires ${c.n}`)}
+  ask();
+  document.querySelectorAll('.chip').forEach(chip=>{
+    let sx=0,sy=0,on=false;
+    chip.addEventListener('pointerdown',e=>{e.preventDefault();on=true;sx=e.clientX;sy=e.clientY;chip.classList.remove('back');chip.setPointerCapture(e.pointerId)});
+    chip.addEventListener('pointermove',e=>{if(on)chip.style.transform=`translate(${e.clientX-sx}px,${e.clientY-sy}px)`});
+    const up=()=>{
+      if(!on)return;on=false;
+      const r=chip.getBoundingClientRect(),s=socket.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+      chip.classList.add('back');chip.style.transform='';
+      if(S.over||cx<s.left||cx>s.right||cy<s.top||cy>s.bottom)return;
+      if(!open){hit('port closed! wait for it to open');return}
+      if(chip.dataset.n!==need[ni].n){hit('wrong program');return}
+      chip.classList.add('used');ni++;
+      if(ni===3){stopAll();rows(4);log('override enabled','ok');later(()=>go(4),1000);return}
+      ask();
+    };
+    chip.addEventListener('pointerup',up);chip.addEventListener('pointercancel',up);
+  });
+  const t0=performance.now(),OPEN=2400,CYCLE=3700;
+  (function loop(now){
+    const k=(now-t0)%CYCLE;open=k<OPEN;socket.classList.toggle('open',open);
+    bar.style.width=(open?(1-k/OPEN)*100:0)+'%';
+    raf=requestAnimationFrame(loop);
+  })(t0);
+}
+
+function book(){
+  log('access granted. welcome, admin','ok');
+  stageEl.innerHTML=`<div class="center"><div class="big ok">ACCESS GRANTED</div><p style="color:var(--text);font-size:17px">Look at book and press this button when you return</p><button class="btn" id="back">I'M BACK</button></div>`;
+  $('#back').onclick=()=>go(5);
+}
+function aiSwitch(){
+  log('ai core online');
+  stageEl.innerHTML=`<div class="center"><div class="sw-label">TURN OFF AI</div><button id="sw" role="switch" aria-checked="true" aria-label="Turn off AI"><span class="knob"></span></button><div id="sw-state" class="ok">AI: ONLINE</div></div>`;
+  $('#sw').onclick=e=>{
+    const b=e.currentTarget;if(b.classList.contains('off'))return;
+    b.classList.add('off');b.setAttribute('aria-checked','false');
+    $('#sw-state').textContent='AI: OFFLINE';$('#sw-state').className='bad';log('ai core shut down','bad');
+    later(()=>tell('ai-off'),1800);
+  };
+}
+
+$('#restart').onclick=()=>{S.trace=0;go(0)};
+$('#close').onclick=()=>tell('close');
+if(window.parent===window)$('#close').hidden=true;
+let saved={};try{saved=JSON.parse(localStorage.getItem(SAVE_KEY))||{}}catch(e){}
+if(saved.stage===2&&saved.lvl>=2&&saved.lvl<=5)S.lvl=saved.lvl;
+go(saved.stage>=1&&saved.stage<=5?saved.stage:0);
+</script>
+</body>
+</html>

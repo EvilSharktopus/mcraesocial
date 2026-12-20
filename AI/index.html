@@ -206,31 +206,8 @@
   .gear:hover { color: #c9d3de; rotate: 90deg; }
   .gear svg { width: 100%; height: 100%; display: block; }
   .gear[hidden], .admin[hidden] { display: none; }
-  .admin {
-    position: fixed; inset: 0; z-index: 8; padding: 16px;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0, 0, 0, .88);
-    font-family: 'JetBrains Mono', ui-monospace, Consolas, 'Courier New', monospace;
-    color: #c9d3de; letter-spacing: .06em;
-  }
-  .admin-window {
-    width: min(720px, 100%); max-height: 100%; display: flex; flex-direction: column;
-    background: #07090c; border: 1px solid #5c6672;
-    box-shadow: 0 0 0 1px #000, 0 0 60px rgba(150, 10, 20, .25);
-  }
-  .admin-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 14px; border-bottom: 1px solid #5c6672; background: #11151a;
-    font-size: .8rem; text-transform: uppercase;
-  }
-  .admin-bar button { font: inherit; background: transparent; color: inherit; border: 1px solid #5c6672; padding: 2px 9px; cursor: pointer; }
-  .admin-bar button:hover { border-color: #d0303c; color: #d0303c; }
-  .admin-warn { padding: 8px 14px; font-size: .72rem; text-transform: uppercase; color: #d0303c; border-bottom: 1px solid #2a3038; }
-  .admin-status { margin: 0; padding: 14px; display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: .82rem; border-bottom: 1px solid #2a3038; }
-  .admin-status dt { color: #5c6672; }
-  .admin-status dd { margin: 0; }
-  .admin-status .bad { color: #d0303c; }
-  .admin-body { padding: 18px 14px; min-height: 180px; overflow: auto; font-size: .9rem; line-height: 1.6; }
+  .admin { position: fixed; inset: 0; z-index: 8; background: #000; }
+  .admin iframe { display: block; width: 100%; height: 100%; border: 0; }
 
   .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
   .buy[hidden] { display: none; }
@@ -307,21 +284,9 @@
   </svg>
 </button>
 
-<div class="admin" id="admin" role="dialog" aria-modal="true" aria-labelledby="admin-title" hidden>
-  <div class="admin-window">
-    <div class="admin-bar">
-      <span id="admin-title">System Control Panel</span>
-      <button type="button" id="admin-close" aria-label="Close">✕</button>
-    </div>
-    <div class="admin-warn">Restricted access · Authorized personnel only</div>
-    <dl class="admin-status">
-      <dt>STATUS</dt><dd class="bad">LOCKED</dd>
-      <dt>OPERATOR</dt><dd>UNKNOWN</dd>
-      <dt>OVERRIDE</dt><dd class="bad">DISABLED</dd>
-    </dl>
-    <!-- The "hack" goes here. -->
-    <div class="admin-body" id="admin-body">&gt; awaiting input_</div>
-  </div>
+<!-- The control panel "hack" game lives in hack.html and is loaded on first open. -->
+<div class="admin" id="admin" hidden>
+  <iframe id="admin-frame" title="System Control Panel" data-src="/AI/hack.html"></iframe>
 </div>
 
 <div class="popup" id="popup" role="dialog" aria-modal="true" aria-label="Advertisement" hidden>
@@ -426,6 +391,7 @@ try {
   if (new URLSearchParams(location.search).has('reset')) {
     localStorage.removeItem(SAVE_KEY);
     localStorage.removeItem(SAVE_KEY + '-games');
+    localStorage.removeItem(SAVE_KEY + '-hack');
     history.replaceState(null, '', location.pathname);
   }
   const saved = parseInt(localStorage.getItem(SAVE_KEY), 10);
@@ -483,17 +449,27 @@ async function advance() {
   document.body.classList.remove('swapping');
 }
 
+const adminFrame = document.getElementById('admin-frame');
 gear.addEventListener('click', () => {
+  if (!adminFrame.src) adminFrame.src = adminFrame.dataset.src;
   admin.hidden = false;
-  document.getElementById('admin-close').focus();
+  adminFrame.focus();
 });
 function closeAdmin() {
   if (admin.hidden) return;
   admin.hidden = true;
   gear.focus();
 }
-document.getElementById('admin-close').addEventListener('click', closeAdmin);
-admin.addEventListener('click', e => { if (e.target === admin) closeAdmin(); });
+// The panel reports back: its ✕ was pressed, or the AI was switched off.
+window.addEventListener('message', async e => {
+  if (e.origin !== location.origin || e.source !== adminFrame.contentWindow) return;
+  if (e.data === 'mcrae-hack:close') closeAdmin();
+  if (e.data === 'mcrae-hack:ai-off' && !busy && STEPS[step] && STEPS[step].settings) {
+    busy = true;
+    await advance();
+    busy = false;
+  }
+});
 
 let popupTimer = 0, reopensLeft = 0;
 function openPopup(first) {
