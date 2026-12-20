@@ -237,6 +237,31 @@
   .show-layer button.primary:hover { background: #ffd166; border-color: #ffd166; }
   .show-bye { background: #0d0b0a; font-size: 1.3rem; text-align: center; line-height: 1.6; }
 
+  /* ───────── Right-answer message (stays until Next) ───────── */
+  .msg {
+    position: fixed; inset: 0; z-index: 7; padding: 24px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .35);
+  }
+  .msg[hidden] { display: none; }
+  .msg-card {
+    width: min(520px, 100%); padding: 34px 28px 28px; text-align: center;
+    background: #000; border: 1px solid currentColor; animation: pop .4s both;
+  }
+  .msg-card p { margin: 0 0 24px; font-size: 1.6rem; line-height: 1.35; }
+  .msg-card button { font: inherit; font-size: 1.25rem; cursor: pointer; padding: 12px 34px; color: inherit; background: transparent; border: 1px solid currentColor; }
+  .theme-whimsy .msg { background: rgba(255, 243, 251, .7); }
+  .theme-whimsy .msg-card {
+    background: #fff; border: 4px solid #4a3f6b; border-radius: 28px;
+    box-shadow: 0 10px 0 #8fe3b9, 0 26px 44px rgba(120, 100, 190, .3);
+  }
+  .theme-whimsy .msg-card p { font-weight: 600; color: #1f8f62; }
+  .theme-whimsy .msg-card button {
+    background: #ffd166; border: 3px solid #4a3f6b; border-radius: 16px; font-weight: 600; color: #4a3f6b;
+    transition: transform .15s ease, background .15s ease;
+  }
+  .theme-whimsy .msg-card button:hover { transform: scale(1.06); background: #ffb84d; }
+
   .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
   .buy[hidden] { display: none; }
 
@@ -312,6 +337,13 @@
   </svg>
 </button>
 
+<div class="msg" id="msg" role="dialog" aria-modal="true" aria-labelledby="msg-text" hidden>
+  <div class="msg-card">
+    <p id="msg-text"></p>
+    <button type="button" id="msg-next">Next</button>
+  </div>
+</div>
+
 <div class="show" id="show" hidden>
   <img id="show-a" alt="">
   <img id="show-b" alt="">
@@ -343,7 +375,8 @@
                extra spaces and a leading a/an/the are ignored.
      wrong   : what to say when the answer is incorrect
      wrongEmojis : (optional) emojis to tack on at random
-     right   : (optional) shown briefly before moving on
+     right   : (optional) pops up in the middle of the screen and
+               stays until the player presses Next
      defeat  : (optional) text for a giant button that moves on.
                With no answers listed, it is the only way forward.
      settings: (optional) true shows a gear in the top corner that
@@ -511,9 +544,22 @@ function show(i) {
   input.focus();
 }
 
+// Show a message in the middle of the screen until Next is pressed.
+const msg = document.getElementById('msg');
+const msgNext = document.getElementById('msg-next');
+function showMessage(text) {
+  return new Promise(done => {
+    document.getElementById('msg-text').textContent = text;
+    msg.hidden = false;
+    msgNext.focus();
+    msgNext.onclick = () => { msgNext.onclick = null; done(); };
+  });
+}
+
 async function advance() {
   document.body.classList.add('swapping');
   await wait(450);
+  msg.hidden = true;
   show(++step);
   save();
   document.body.classList.remove('swapping');
@@ -781,8 +827,8 @@ box.addEventListener('submit', async e => {
     busy = true;
     closePopup();
     replay('right');
-    say(s.right || '', true);
-    await wait(s.right ? 900 + 35 * s.right.length : 450);
+    say('');
+    if (s.right) await showMessage(s.right); else await wait(450);
     await advance();
     busy = false;
   } else {
