@@ -209,6 +209,34 @@
   .admin { position: fixed; inset: 0; z-index: 8; background: #000; }
   .admin iframe { display: block; width: 100%; height: 100%; border: 0; }
 
+  /* ───────── Photo slideshow (the ending) ───────── */
+  body.theme-memory { font-family: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif; color: #fff6ea; background: #0d0b0a; }
+  body.mode-show .stage { display: none; }
+  .show { position: fixed; inset: 0; z-index: 6; background: #0d0b0a; }
+  .show[hidden], .show [hidden] { display: none; }
+  .show img {
+    position: absolute; inset: 0; width: 100%; height: 100%; padding: 3vmin;
+    object-fit: contain; opacity: 0; transition: opacity 1.6s ease;
+  }
+  .show img.on { opacity: 1; animation: drift-in 14s ease-out forwards; }
+  @keyframes drift-in { from { scale: 1; } to { scale: 1.05; } }
+  .show-layer {
+    position: absolute; inset: 0; padding: 24px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: rgba(13, 11, 10, .72); animation: fade-in 1.6s ease both;
+  }
+  @keyframes fade-in { from { opacity: 0; } }
+  .show-layer button {
+    font: inherit; font-size: 1.35rem; font-weight: 500; cursor: pointer;
+    width: min(340px, 100%); padding: 18px 24px; border-radius: 999px;
+    color: #fff6ea; background: rgba(255, 246, 234, .08); border: 2px solid #fff6ea;
+    transition: background .2s ease, color .2s ease;
+  }
+  .show-layer button:hover { background: #fff6ea; color: #0d0b0a; }
+  .show-layer button.primary { background: #fff6ea; color: #0d0b0a; }
+  .show-layer button.primary:hover { background: #ffd166; border-color: #ffd166; }
+  .show-bye { background: #0d0b0a; font-size: 1.3rem; text-align: center; line-height: 1.6; }
+
   .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
   .buy[hidden] { display: none; }
 
@@ -241,7 +269,7 @@
     .box input { font-size: 1.2rem; padding: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cloud, .bubble, .star, .box.wrong, .box.right, body.theme-cold::before { animation: none; }
+    .cloud, .bubble, .star, .box.wrong, .box.right, body.theme-cold::before, .show img.on { animation: none; }
     .bubble { display: none; }
     .cloud { left: 10%; }
   }
@@ -284,6 +312,17 @@
   </svg>
 </button>
 
+<div class="show" id="show" hidden>
+  <img id="show-a" alt="">
+  <img id="show-b" alt="">
+  <div class="show-layer" id="show-start" hidden><button type="button" class="primary" id="show-play">▶ Play</button></div>
+  <div class="show-layer" id="show-end" hidden>
+    <button type="button" id="show-replay">Replay the photos</button>
+    <button type="button" class="primary" id="show-human">Be a human</button>
+  </div>
+  <div class="show-layer show-bye" id="show-bye" hidden><p>You can close this now.<br>Go outside.</p></div>
+</div>
+
 <!-- The control panel "hack" game lives in hack.html and is loaded on first open. -->
 <div class="admin" id="admin" hidden>
   <iframe id="admin-frame" title="System Control Panel" data-src="/AI/hack.html"></iframe>
@@ -313,6 +352,8 @@
                that pops up a picture. Closing it makes it pop up
                again, "reopens" times (Infinity = forever), after
                "reopenAfter" milliseconds.
+   A step of { type: 'slideshow' } plays the photos with music. Photos
+   are numbered files: photos + 01.ext, 02.ext ... up to count.
    A step of { type: 'game' } is the tic-tac-toe game; winning it
    moves on to the next step.
    ═══════════════════════════════════════════════════════════════ */
@@ -358,6 +399,17 @@ const STEPS = [
     // three of these, picked at random, are added after the response
     wrongEmojis: ['🧄', '🦷', '🪜', '🧦', '🫑', '🪠', '🦞', '🧯', '🥌', '🪗', '🧈', '🦴', '🛢️', '🧮', '🪤', '🥫', '🦑', '🧽', '🚜', '🫖'],
     settings: true,
+  },
+  {
+    type: 'slideshow',
+    theme: 'memory',
+    count: 22,
+    photos: '/AI/photos/',   // 01.jpg, 02.jpg ... 22.jpg
+    ext: 'jpg',
+    music: '/AI/music.mp3',
+    // Photos are spread evenly across the song. With no music, each
+    // photo shows for this many seconds.
+    secondsEach: 5,
   },
 ];
 
@@ -416,6 +468,7 @@ function replay(cls) {
 function show(i) {
   box.classList.remove('wrong', 'right');
   input.value = '';
+  stopShow();
   const d = i < STEPS.length && STEPS[i].defeat;
   defeat.hidden = !d;
   defeat.textContent = d || '';
@@ -429,6 +482,12 @@ function show(i) {
   if (i >= STEPS.length) {
     document.body.className = 'theme-' + STEPS[STEPS.length - 1].theme + ' done';
     say(FINISHED_MESSAGE, true);
+    return;
+  }
+  if (STEPS[i].type === 'slideshow') {
+    document.body.className = 'theme-' + STEPS[i].theme + ' mode-show';
+    say('');
+    startShow();
     return;
   }
   if (STEPS[i].type === 'game') {
@@ -448,6 +507,83 @@ async function advance() {
   save();
   document.body.classList.remove('swapping');
 }
+
+/* ───────── Photo slideshow ───────── */
+const showEl = document.getElementById('show');
+const showImgs = [document.getElementById('show-a'), document.getElementById('show-b')];
+const showStart = document.getElementById('show-start');
+const showEnd = document.getElementById('show-end');
+const showBye = document.getElementById('show-bye');
+const music = new Audio();
+music.preload = 'auto';
+let showTimer = 0, showIdx = 0, showFront = 0;
+
+const slideSrc = (cfg, n) => cfg.photos + String(n).padStart(2, '0') + '.' + cfg.ext;
+// Stand-in card for a photo file that isn't there yet.
+const missingSlide = n => 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" rx="12" fill="#2a2420"/>' +
+  '<text x="200" y="170" font-family="sans-serif" font-size="64" fill="#fff6ea" text-anchor="middle">' + n + '</text></svg>');
+
+function stopShow() {
+  clearTimeout(showTimer);
+  music.pause();
+  showEl.hidden = true;
+}
+
+async function startShow() {
+  const cfg = STEPS[step];
+  clearTimeout(showTimer);
+  showEl.hidden = false;
+  showStart.hidden = showEnd.hidden = showBye.hidden = true;
+  showImgs.forEach(im => im.classList.remove('on'));
+  new Image().src = slideSrc(cfg, 1);
+  if (cfg.music) {
+    if (music.getAttribute('src') !== cfg.music) music.src = cfg.music;
+    try {
+      music.currentTime = 0;
+      await music.play();
+    } catch (e) {
+      // Browsers block sound until the page is tapped: ask for a tap.
+      if (e.name === 'NotAllowedError') { showStart.hidden = false; return; }
+      // Otherwise the music file is missing or unplayable: carry on silently.
+    }
+  }
+  runSlides(cfg);
+}
+
+function runSlides(cfg) {
+  const playing = !music.paused && isFinite(music.duration) && music.duration > 0;
+  const per = playing ? Math.min(15, Math.max(2.5, music.duration / cfg.count)) : (cfg.secondsEach || 5);
+  showIdx = 0;
+  (function next() {
+    if (step >= STEPS.length || STEPS[step] !== cfg || showEl.hidden) return;
+    if (showIdx >= cfg.count) { showEnd.hidden = false; return; }
+    const n = ++showIdx;
+    const im = showImgs[showFront ^= 1], old = showImgs[showFront ^ 1];
+    im.onerror = () => { im.onerror = null; im.src = missingSlide(n); };
+    im.onload = () => { im.classList.add('on'); old.classList.remove('on'); };
+    im.classList.remove('on');
+    im.src = slideSrc(cfg, n);
+    if (n < cfg.count) new Image().src = slideSrc(cfg, n + 1);
+    showTimer = setTimeout(next, per * 1000);
+  })();
+}
+
+document.getElementById('show-play').addEventListener('click', () => {
+  showStart.hidden = true;
+  music.play().catch(() => {}).then(() => runSlides(STEPS[step]));
+});
+document.getElementById('show-replay').addEventListener('click', startShow);
+document.getElementById('show-human').addEventListener('click', () => {
+  clearTimeout(showTimer);
+  music.pause();
+  showEnd.hidden = true;
+  showImgs.forEach(im => im.classList.remove('on'));
+  // Browsers only let a page close its own tab in some cases. Try, and
+  // otherwise leave a blank goodbye screen.
+  window.close();
+  showBye.hidden = false;
+});
 
 const adminFrame = document.getElementById('admin-frame');
 gear.addEventListener('click', () => {
