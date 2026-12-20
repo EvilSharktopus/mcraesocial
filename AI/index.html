@@ -457,6 +457,8 @@ try {
   // It does not change saved progress until that step is completed.
   const jump = parseInt(new URLSearchParams(location.search).get('step'), 10);
   if (jump >= 1 && jump <= STEPS.length) step = jump - 1;
+  // /ai/human goes straight to the photos, leaving saved progress alone.
+  if (/\/human\/?$/i.test(location.pathname)) step = STEPS.findIndex(s => s.type === 'slideshow');
 } catch (e) {}
 
 const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim().replace(/^(a|an|the) (?=.)/, '');

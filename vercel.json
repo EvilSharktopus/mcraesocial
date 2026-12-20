@@ -15,6 +15,14 @@
       "destination": "/minerals/index.html"
     },
     {
+      "source": "/(ai|Ai|aI|AI)/(human|Human|HUMAN)",
+      "destination": "/AI/index.html"
+    },
+    {
+      "source": "/(ai|Ai|aI|AI)/(human|Human|HUMAN)/",
+      "destination": "/AI/index.html"
+    },
+    {
       "source": "/(ai|Ai|aI)",
       "destination": "/AI/index.html"
     },
