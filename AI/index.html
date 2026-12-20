@@ -338,6 +338,7 @@
      answers : every accepted answer. Capitals, punctuation and
                extra spaces and a leading a/an/the are ignored.
      wrong   : what to say when the answer is incorrect
+     wrongEmojis : (optional) emojis to tack on at random
      right   : (optional) shown briefly before moving on
      defeat  : (optional) text for a giant button that moves on.
                With no answers listed, it is the only way forward.
@@ -388,7 +389,9 @@ const STEPS = [
   {
     theme: 'cold',
     answers: [],
-    wrong: 'Incorrect.',
+    wrong: 'WOW THAT IS SO FUN!',
+    // three of these, picked at random, are added after the response
+    wrongEmojis: ['🧄', '🦷', '🪜', '🧦', '🫑', '🪠', '🦞', '🧯', '🥌', '🪗', '🧈', '🦴', '🛢️', '🧮', '🪤', '🥫', '🦑', '🧽', '🚜', '🫖'],
     settings: true,
   },
 ];
@@ -656,7 +659,9 @@ box.addEventListener('submit', async e => {
     busy = false;
   } else {
     replay('wrong');
-    say(s.wrong);
+    const pool = (s.wrongEmojis || []).slice(), extra = [];
+    while (pool.length && extra.length < 3) extra.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    say(s.wrong + (extra.length ? ' ' + extra.join('') : ''));
     input.select();
   }
 });
