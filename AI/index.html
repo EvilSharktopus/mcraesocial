@@ -201,7 +201,19 @@ const FINISHED_MESSAGE = 'You did it! 🎉';
 const box = document.getElementById('box');
 const input = document.getElementById('answer');
 const feedback = document.getElementById('feedback');
+const SAVE_KEY = 'mcrae-ai-step';
 let step = 0, busy = false;
+
+// Progress is remembered in this browser. Visit /AI?reset to start over.
+function save() { try { localStorage.setItem(SAVE_KEY, step); } catch (e) {} }
+try {
+  if (new URLSearchParams(location.search).has('reset')) {
+    localStorage.removeItem(SAVE_KEY);
+    history.replaceState(null, '', location.pathname);
+  }
+  const saved = parseInt(localStorage.getItem(SAVE_KEY), 10);
+  if (saved > 0) step = Math.min(saved, STEPS.length);
+} catch (e) {}
 
 const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -222,7 +234,7 @@ function show(i) {
   box.classList.remove('wrong', 'right');
   input.value = '';
   if (i >= STEPS.length) {
-    document.body.classList.add('done');
+    document.body.className = 'theme-' + STEPS[STEPS.length - 1].theme + ' done';
     say(FINISHED_MESSAGE, true);
     return;
   }
@@ -246,6 +258,7 @@ box.addEventListener('submit', async e => {
     document.body.classList.add('swapping');
     await wait(450);
     show(++step);
+    save();
     document.body.classList.remove('swapping');
     busy = false;
   } else {
@@ -256,6 +269,8 @@ box.addEventListener('submit', async e => {
 });
 
 input.addEventListener('input', () => { if (!busy) say(''); });
+
+if (step > 0) show(step);
 </script>
 </body>
 </html>
