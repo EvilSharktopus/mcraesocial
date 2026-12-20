@@ -212,13 +212,13 @@
   /* ───────── Photo slideshow (the ending) ───────── */
   body.theme-memory { font-family: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif; color: #fff6ea; background: #0d0b0a; }
   body.mode-show .stage { display: none; }
-  .show { position: fixed; inset: 0; z-index: 6; background: #0d0b0a; }
-  .show[hidden], .show [hidden] { display: none; }
-  .show img {
+  .slides { position: fixed; inset: 0; z-index: 6; background: #0d0b0a; }
+  .slides[hidden], .slides [hidden] { display: none; }
+  .slides img {
     position: absolute; inset: 0; width: 100%; height: 100%; padding: 3vmin;
     object-fit: contain; opacity: 0; transition: opacity 1.6s ease;
   }
-  .show img.on { opacity: 1; animation: drift-in 14s ease-out forwards; }
+  .slides img.on { opacity: 1; animation: drift-in 14s ease-out forwards; }
   @keyframes drift-in { from { scale: 1; } to { scale: 1.05; } }
   .show-layer {
     position: absolute; inset: 0; padding: 24px;
@@ -260,6 +260,23 @@
     background: #ffd166; border: 3px solid #4a3f6b; border-radius: 16px; font-weight: 600; color: #4a3f6b;
     transition: transform .15s ease, background .15s ease;
   }
+  .theme-whimsy .msg.bad .msg-card { box-shadow: 0 10px 0 #ff9ecb, 0 26px 44px rgba(120, 100, 190, .3); }
+  .theme-whimsy .msg.bad .msg-card p { color: #c2417a; }
+  .theme-plain .msg { background: rgba(213, 216, 221, .8); }
+  .theme-plain .msg-card { background: #fff; border: 2px solid #1d2126; box-shadow: 6px 6px 0 #9aa0a8; }
+  .theme-plain .msg-card p { font-size: 1.35rem; }
+  .theme-plain .msg-card button { background: #eceef1; border: 2px solid #1d2126; }
+  .theme-plain .msg-card button:hover { background: #dfe2e6; }
+  .theme-terminal .msg { background: rgba(5, 10, 7, .8); }
+  .theme-terminal .msg-card { background: #050a07; border: 1px solid #46f08a; }
+  .theme-terminal .msg-card p { font-size: 1.3rem; }
+  .theme-terminal .msg-card button { text-transform: uppercase; }
+  .theme-terminal .msg-card button:hover { background: #46f08a; color: #050a07; }
+  .theme-cold .msg { background: rgba(0, 0, 0, .8); }
+  .theme-cold .msg-card { background: #000; border: 1px solid #5c6672; }
+  .theme-cold .msg-card p { font-size: 1.2rem; color: #d0303c; text-transform: uppercase; }
+  .theme-cold .msg-card button { font-size: 1rem; border-color: #5c6672; letter-spacing: inherit; text-transform: uppercase; }
+  .theme-cold .msg-card button:hover { border-color: #c9d3de; }
   .theme-whimsy .msg-card button:hover { transform: scale(1.06); background: #ffb84d; }
 
   .buy { margin-top: 18px; padding: 14px 28px; font: inherit; font-size: 1.15rem; cursor: pointer; }
@@ -294,7 +311,7 @@
     .box input { font-size: 1.2rem; padding: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cloud, .bubble, .star, .box.wrong, .box.right, body.theme-cold::before, .show img.on { animation: none; }
+    .cloud, .bubble, .star, .box.wrong, .box.right, body.theme-cold::before, .slides img.on { animation: none; }
     .bubble { display: none; }
     .cloud { left: 10%; }
   }
@@ -344,7 +361,7 @@
   </div>
 </div>
 
-<div class="show" id="show" hidden>
+<div class="slides" id="show" hidden>
   <img id="show-a" alt="">
   <img id="show-b" alt="">
   <div class="show-layer" id="show-start" hidden><button type="button" class="primary" id="show-play">▶ Play</button></div>
@@ -373,7 +390,8 @@
      theme   : which look to use (a "theme-___" block in the CSS above)
      answers : every accepted answer. Capitals, punctuation and
                extra spaces and a leading a/an/the are ignored.
-     wrong   : what to say when the answer is incorrect
+     wrong   : what to say when the answer is incorrect (pops up in
+               the middle with an OK button)
      wrongEmojis : (optional) emojis to tack on at random
      right   : (optional) pops up in the middle of the screen and
                stays until the player presses Next
@@ -547,12 +565,16 @@ function show(i) {
 // Show a message in the middle of the screen until Next is pressed.
 const msg = document.getElementById('msg');
 const msgNext = document.getElementById('msg-next');
-function showMessage(text) {
+function showMessage(text, opts = {}) {
   return new Promise(done => {
     document.getElementById('msg-text').textContent = text;
+    msgNext.textContent = opts.button || 'Next';
+    msg.classList.toggle('bad', !!opts.bad);
+    msg.hidden = true;
+    void msg.offsetWidth; // restart the pop animation
     msg.hidden = false;
     msgNext.focus();
-    msgNext.onclick = () => { msgNext.onclick = null; done(); };
+    msgNext.onclick = () => { msgNext.onclick = null; msg.hidden = true; done(); };
   });
 }
 
@@ -796,8 +818,10 @@ async function settle() {
     gamesPlayed++;
     try { localStorage.setItem(SAVE_KEY + '-games', gamesPlayed); } catch (e) {}
   }
-  say(playerWon ? GAME_TEXT.win : line ? GAME_TEXT.lose : GAME_TEXT.tie, playerWon);
-  await wait(playerWon ? 1800 : 1900);
+  say('');
+  await wait(700); // let the last move land before the message covers it
+  await showMessage(playerWon ? GAME_TEXT.win : line ? GAME_TEXT.lose : GAME_TEXT.tie,
+                    { button: playerWon ? 'Next' : 'Play again', bad: !playerWon });
   if (playerWon) await advance(); else newGame();
   return true;
 }
@@ -835,7 +859,10 @@ box.addEventListener('submit', async e => {
     replay('wrong');
     const pool = (s.wrongEmojis || []).slice(), extra = [];
     while (pool.length && extra.length < 3) extra.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
-    say(s.wrong + (extra.length ? ' ' + extra.join('') : ''));
+    busy = true;
+    await showMessage(s.wrong + (extra.length ? ' ' + extra.join('') : ''), { button: 'OK', bad: true });
+    busy = false;
+    input.focus();
     input.select();
   }
 });
