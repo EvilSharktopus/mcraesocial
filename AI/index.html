@@ -453,6 +453,10 @@ try {
   }
   const saved = parseInt(localStorage.getItem(SAVE_KEY), 10);
   if (saved > 0) step = Math.min(saved, STEPS.length);
+  // For testing: /AI?step=7 jumps straight to that step (1 = first box).
+  // It does not change saved progress until that step is completed.
+  const jump = parseInt(new URLSearchParams(location.search).get('step'), 10);
+  if (jump >= 1 && jump <= STEPS.length) step = jump - 1;
 } catch (e) {}
 
 const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim().replace(/^(a|an|the) (?=.)/, '');
