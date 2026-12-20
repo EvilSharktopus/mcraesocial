@@ -407,9 +407,14 @@ const STEPS = [
     photos: '/AI/photos/',   // 01.jpg, 02.jpg ... 22.jpg
     ext: 'jpg',
     music: '/AI/music.mp3',   // "Romantic Inspiration", from the FreePD.com public-domain (CC0) collection
-    // Photos are spread evenly across the song. With no music, each
-    // photo shows for this many seconds.
-    secondsEach: 5,
+    // How long each photo stays up, in order. The last photo stays
+    // until the music ends.
+    timing: [
+      { photos: 5,  seconds: 5 },
+      { photos: 16, seconds: 7 },
+    ],
+    // Used for any photo not covered above when there is no music.
+    secondsEach: 7,
   },
 ];
 
@@ -552,8 +557,13 @@ async function startShow() {
 }
 
 function runSlides(cfg) {
-  const playing = !music.paused && isFinite(music.duration) && music.duration > 0;
-  const per = playing ? Math.min(15, Math.max(2.5, music.duration / cfg.count)) : (cfg.secondsEach || 5);
+  const plan = [];
+  (cfg.timing || []).forEach(t => { for (let k = 0; k < t.photos; k++) plan.push(t.seconds); });
+  const secondsFor = n => {
+    const playing = !music.paused && isFinite(music.duration) && music.duration > 0;
+    if (n === cfg.count && playing) return Math.max(3, music.duration - music.currentTime);
+    return plan[n - 1] || cfg.secondsEach || 5;
+  };
   showIdx = 0;
   (function next() {
     if (step >= STEPS.length || STEPS[step] !== cfg || showEl.hidden) return;
@@ -565,7 +575,7 @@ function runSlides(cfg) {
     im.classList.remove('on');
     im.src = slideSrc(cfg, n);
     if (n < cfg.count) new Image().src = slideSrc(cfg, n + 1);
-    showTimer = setTimeout(next, per * 1000);
+    showTimer = setTimeout(next, secondsFor(n) * 1000);
   })();
 }
 
