@@ -699,6 +699,88 @@ function OverallGrades({ readings, grades, roster, who }) {
   );
 }
 
+// Who is using the Diploma Vault. Saving a quote is the only trace the
+// Study Package leaves: opening it or reading it records nothing, so a
+// student with no flags may still have looked. Counts and dates only; the
+// quotes themselves stay in the student's own Vault.
+function DiplomaVaultUse({ roster, who }) {
+  const [flags, setFlags] = useState(null);
+  const [cls,   setCls]   = useState('all');
+
+  useEffect(() => onSnapshot(collection(db, 'diplomaFlags'),
+    s => setFlags(s.docs.map(d => d.data())),
+    error => { console.error('Error fetching diplomaFlags:', error); setFlags([]); }), []);
+
+  if (flags === null) {
+    return <div className="p-10 text-center" style={{ color: 'var(--pg-dim)' }}>Loading the Diploma Vault…</div>;
+  }
+
+  const byUid = new Map();
+  for (const f of flags) {
+    if (!f?.uid) continue;
+    const t = f.createdAt?.toDate ? f.createdAt.toDate() : null;
+    const row = byUid.get(f.uid) || { count: 0, last: null, readings: new Set() };
+    row.count += 1;
+    if (t && (!row.last || t > row.last)) row.last = t;
+    if (f.readingId) row.readings.add(f.readingId);
+    byUid.set(f.uid, row);
+  }
+  // Everyone on the roster, plus any account with flags that is not on it.
+  const uids = new Set([...Object.keys(roster), ...byUid.keys()]);
+  const classOf = (uid) => (roster[uid] ? classKeyOf(roster[uid]) : 'No class');
+  const classes = [...new Set([...uids].map(classOf))].sort();
+  const rows = [...uids]
+    .filter(uid => cls === 'all' || classOf(uid) === cls)
+    .map(uid => ({ uid, name: who(uid), cls: classOf(uid), ...(byUid.get(uid) || { count: 0, last: null, readings: new Set() }) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const using = rows.filter(r => r.count > 0).length;
+  const fmtDay = (d) => d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+
+  return (
+    <div className="rounded-2xl p-5" style={cardStyle}>
+      <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
+        <p className="text-xs max-w-xl" style={{ color: 'var(--pg-dim)' }}>
+          {using} of {rows.length} student{rows.length === 1 ? '' : 's'} have saved at least one quote to their Diploma Vault.
+          Only saved quotes are recorded: a student who opens the Study Package without flagging anything leaves no trace.
+        </p>
+        <select value={cls} onChange={e => setCls(e.target.value)} className="rounded-lg px-3 py-1.5 text-sm focus:outline-none"
+          style={{ backgroundColor: 'var(--pg-surface2)', border: '1px solid var(--pg-border)', color: 'var(--pg-text)' }}>
+          <option value="all">All classes</option>
+          {classes.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </div>
+      {rows.length === 0 ? <p className="text-sm" style={{ color: 'var(--pg-dim)' }}>No students yet.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" style={{ color: 'var(--pg-text)' }}>
+            <thead>
+              <tr className="text-left text-xs" style={{ color: 'var(--pg-dim)' }}>
+                <th className="font-semibold pb-2">Student</th>
+                {cls === 'all' && <th className="font-semibold pb-2">Class</th>}
+                <th className="font-semibold pb-2 text-right">Quotes saved</th>
+                <th className="font-semibold pb-2 text-right">Readings</th>
+                <th className="font-semibold pb-2 text-right">Last saved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.uid} style={{ borderTop: '1px solid var(--pg-border)' }}>
+                  <td className="py-2 pr-3 whitespace-nowrap">{r.name}</td>
+                  {cls === 'all' && <td className="py-2 pr-3 whitespace-nowrap" style={{ color: 'var(--pg-muted)' }}>{r.cls}</td>}
+                  <td className="py-2 pl-3 text-right font-bold">{r.count || <span style={{ color: 'var(--pg-dim)' }}>—</span>}</td>
+                  <td className="py-2 pl-3 text-right">{r.readings.size || <span style={{ color: 'var(--pg-dim)' }}>—</span>}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap" style={{ color: 'var(--pg-muted)' }}>
+                    {r.last ? fmtDay(r.last) : 'never'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GradingTab() {
   const { readings, loading } = useReadings();
   const [plots,       setPlots]       = useState(null);
@@ -787,7 +869,7 @@ function GradingTab() {
       <p className="text-sm mb-4" style={{ color: 'var(--pg-dim)' }}>Review student plots, justifications, and reflections</p>
 
       <div className="flex gap-2 mb-6">
-        {[['readings', 'By reading'], ['ungraded', `Ungraded${waiting.length ? ` (${waiting.length})` : ''}`], ['overall', 'Overall grade']].map(([key, label]) => (
+        {[['readings', 'By reading'], ['ungraded', `Ungraded${waiting.length ? ` (${waiting.length})` : ''}`], ['overall', 'Overall grade'], ['vault', 'Diploma Vault']].map(([key, label]) => (
           <button key={key} onClick={() => setMode(key)}
             className="text-sm font-semibold px-4 py-2 rounded-xl hover:opacity-80 transition-opacity"
             style={mode === key ? btnPrimary : btnGhost}>
@@ -797,6 +879,8 @@ function GradingTab() {
       </div>
 
       {mode === 'overall' && <OverallGrades readings={active} grades={grades} roster={roster} who={who} />}
+
+      {mode === 'vault' && <DiplomaVaultUse roster={roster} who={who} />}
 
       {mode === 'ungraded' && (
         <UngradedList waiting={waiting} readings={active} grades={grades} roster={roster} who={who}
