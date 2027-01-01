@@ -13,6 +13,7 @@ import Seminar      from './pages/Seminar';
 import Teacher      from './pages/Teacher';
 import StudyPackage from './pages/StudyPackage';
 import FinalProject from './pages/FinalProject';
+import CountryProject from './pages/CountryProject';
 
 // One Reading per time period. Going from one period straight to the next
 // (the missing-work queue does) would otherwise keep the same component, and
@@ -57,6 +58,8 @@ export default function App() {
               <Route path="/reading/:id"   element={<ProtectedRoute role="student"><ReadingRoute /></ProtectedRoute>} />
               <Route path="/study-package" element={<ProtectedRoute role="student"><StudyPackage /></ProtectedRoute>} />
               <Route path="/final-project" element={<ProtectedRoute role="student"><FinalProject /></ProtectedRoute>} />
+              <Route path="/country-project" element={<ProtectedRoute role="student"><CountryProject /></ProtectedRoute>} />
+              <Route path="/teacher/country-project" element={<ProtectedRoute role="teacher"><CountryProject preview /></ProtectedRoute>} />
               <Route path="/teacher/student-view" element={<ProtectedRoute role="teacher"><FinalProject preview /></ProtectedRoute>} />
               <Route path="/teacher"       element={<ProtectedRoute role="teacher"><Teacher /></ProtectedRoute>} />
               <Route path="/seminar/:id"   element={<ProtectedRoute role="teacher"><Seminar /></ProtectedRoute>} />

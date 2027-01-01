@@ -134,6 +134,34 @@
  *   Counters only ever arrive as increments. Client-reported: a prompt for
  *   a conversation, not a record.
  *
+ * Defend 2040, the 30-1 country project (data/cp.js has the shapes in code)
+ *
+ * pg_cp_settings/main                            — teacher writes
+ *   openClasses, defendClasses: string[]  — classes ticked in the tab
+ *   openUids, defendUids:       string[]  — the same as student uids; rules check these
+ * pg_cp_groups/{random}                          — teacher writes; a member may only
+ *                                                  take or let go of their own country
+ *   name, classKey, memberUids: string[], names: { [uid]: first name }
+ *   countries: { [canada|usa|china|russia|eu]: uid | null }
+ *   preview:      true on the teacher's practice group
+ * pg_cp_work/{uid}_{country}                     — one student's map, position, questions
+ *   swings: [{ year, name, e, p, ev: noteId[] }]   e/p -100..+100, 0 = not placed
+ *   position: { text, e, p, ideologies, gain, lose, good, why, ev }
+ *   questions: { [country]: { main, backup } }
+ * pg_cp_notes/{random}                           — a highlight saved for the project
+ *   uid, country, purpose: history | future | ideology | question, quote, note
+ *   segs: [{ b: block, s: start, e: end, t: the words }]
+ * pg_cp_answers/{groupId}_{asker}_{speaker}      — the asker writes the record
+ *   question, answer, rating 1-5, why, link
+ *   verdict: '' | 'fair' | 'fix'  — only the speaker sets it, and any change to
+ *                                   the question or answer clears it (rules)
+ * pg_cp_group_work/{groupId}                     — shared by the group, live
+ *   spectrum: { e: { [country] }, p: { [country] } }, reasons: { [country] }
+ *   votes: { [ai|climate]: { first: { [country]: 1 | -1 | 0 }, last } }
+ *   cases: { [rule]: { [country] } }, moved: { [rule] }
+ * pg_cp_marks/{uid}                              — teacher writes; student reads once released
+ *   prep /20, defend /40, question /25, group /15, comment, released
+ *
  * diplomaFlags/{randomUUID}                      — the student's Diploma Vault
  *   uid, readingId, readingTitle
  *   quote:        string   — the highlighted passage

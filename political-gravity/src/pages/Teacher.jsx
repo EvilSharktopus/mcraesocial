@@ -16,6 +16,8 @@ import { redoneSinceMarked, toGradeOn, handedInTime } from '../data/catchup';
 import { dateStamp, downloadJson } from '../utils/download';
 import ReadingEditorModal from '../components/ReadingEditorModal';
 import FinalProjectAdmin from '../components/FinalProjectAdmin';
+import CpAdmin from '../components/CpAdmin';
+import { CP } from '../data/cp';
 import AccountMerge from '../components/AccountMerge';
 import StudentViewCard from '../components/StudentViewCard';
 
@@ -39,7 +41,7 @@ async function deleteAll(refs) {
   }
 }
 
-const NAV_TABS = ['Readings', 'Archive', 'Grading', 'Final Project', 'Settings'];
+const NAV_TABS = ['Readings', 'Archive', 'Grading', 'Final Project', 'Defend 2040', 'Settings'];
 
 const ERA_ORDER = ['1700s', '1800s', '1900s', '2000s'];
 
@@ -1108,6 +1110,9 @@ const BACKUP_COLLECTIONS = [
   'users', 'plots', 'pg_reflections', 'pg_grades', 'diplomaFlags', 'readingContent',
   'pg_final_projects', 'pg_final_reviews', 'pg_final_swings', 'pg_final_signals',
 ];
+// Defend 2040. Its rules are pasted into the console separately, so until they
+// are, a refusal here must not cost the teacher the rest of the backup.
+const BACKUP_CP = Object.values(CP);
 const BACKUP_SETTINGS    = ['global', 'masterReadings', 'consensus', 'publishedReadings', 'finalProject'];
 
 async function exportEverything() {
@@ -1115,14 +1120,19 @@ async function exportEverything() {
     Promise.all(BACKUP_COLLECTIONS.map(name => getDocs(collection(db, name)))),
     Promise.all(BACKUP_SETTINGS.map(name => getDoc(doc(db, 'settings', name)))),
   ]);
+  const cpRows = await Promise.all(BACKUP_CP.map(name => getDocs(collection(db, name)).then(rowsOf, (err) => {
+    if (err.code === 'permission-denied') return [];
+    throw err;
+  })));
   const data = {
     exportedAt: new Date().toISOString(),
     project: 'mcrae-assignments-ca',
     settings: Object.fromEntries(BACKUP_SETTINGS.map((name, i) =>
       [name, settings[i].exists() ? settings[i].data() : null])),
     ...Object.fromEntries(BACKUP_COLLECTIONS.map((name, i) => [name, rowsOf(collections[i])])),
+    ...Object.fromEntries(BACKUP_CP.map((name, i) => [name, cpRows[i]])),
   };
-  const count = collections.reduce((n, s) => n + s.size, 0);
+  const count = collections.reduce((n, s) => n + s.size, 0) + cpRows.reduce((n, r) => n + r.length, 0);
   downloadJson(`political-gravity-backup-${dateStamp()}.json`, data);
   return count;
 }
@@ -1265,6 +1275,7 @@ export default function Teacher() {
         {activeTab === 'Archive'  && <ArchiveTab />}
         {activeTab === 'Grading'  && <GradingTab />}
         {activeTab === 'Final Project' && <FinalProjectAdmin />}
+        {activeTab === 'Defend 2040' && <CpAdmin />}
         {activeTab === 'Settings' && <SettingsTab userEmail={user?.email} />}
       </main>
     </div>

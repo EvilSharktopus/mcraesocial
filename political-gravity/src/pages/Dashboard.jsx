@@ -6,6 +6,7 @@ import NavBar from '../components/NavBar';
 import { useAuth } from '../auth/AuthContext';
 import { HANDOUT_URL, RUBRIC_URL } from '../data/readings';
 import { FINAL_HANDOUT_URL } from '../data/finalProject';
+import { useCpSettings } from '../hooks/useCp';
 import { useReadings } from '../hooks/useReadings';
 import { useCatchUp } from '../hooks/useCatchUp';
 import { owedText } from '../data/catchup';
@@ -30,6 +31,8 @@ export default function Dashboard() {
   const { readings, loading } = useReadings();
   const [showGrades, setShowGrades] = useState(false);
   const catchUp = useCatchUp(user?.uid);
+  const cp = useCpSettings().data;
+  const defend2040 = !!user && [...(cp?.openUids ?? []), ...(cp?.defendUids ?? [])].includes(user.uid);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'settings', 'global'), (docSnap) => {
@@ -128,6 +131,18 @@ export default function Dashboard() {
             </a>
           </div>
         </div>
+
+        {/* Shown only to the classes it is open to. */}
+        {defend2040 && (
+          <Link to="/country-project" className="mb-4 rounded-2xl p-5 flex items-center justify-between gap-4 transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--pg-surface)', border: '1px solid var(--pg-primary)' }}>
+            <span>
+              <span className="block font-semibold" style={{ color: 'var(--pg-text)' }}>Defend 2040</span>
+              <span className="block text-sm mt-0.5" style={{ color: 'var(--pg-muted)' }}>Read, map, prepare and defend your country</span>
+            </span>
+            <span className="text-sm font-semibold shrink-0" style={{ color: 'var(--pg-text)' }}>Open →</span>
+          </Link>
+        )}
 
         {/* Overall grade — opens the breakdown by time period */}
         {graded !== null && (
