@@ -6,9 +6,9 @@
 // A "class" is the Desk roster's course + stream, as it is for the final
 // project. Students cannot read the roster, so what is open is stored as a
 // list of student uids, which is also what the security rules check.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { deleteField, doc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, deleteField, doc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../auth/AuthContext';
 import { useRoster, nameFor } from '../hooks/useRoster';
@@ -17,7 +17,8 @@ import { classKeyOf } from '../data/finalProject';
 import { positionLabel } from '../data/readings';
 import { ARTICLES } from '../data/cpArticles';
 import {
-  COUNTRIES, COUNTRY_IDS, CP, CP_SETTINGS_ID, MARK_PARTS, RULES, RULE_IDS, answerDone, countryOf, marksTotal,
+  COUNTRIES, COUNTRY_IDS, CP, CP_SETTINGS_ID, MARK_PARTS, QUESTIONS_EACH, RULES, RULE_IDS, answerDone, askedCount, countryOf,
+  exchanges, extraCount, isFull, listIdOf, marksTotal,
   placedCount, questionCount, readWork, ruleResult, speakers, splitIntoGroups,
 } from '../data/cp';
 import CpMap from './cp/CpMap';
@@ -28,12 +29,26 @@ const ALL = [];
 const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 const settingsRef = () => doc(db, CP.settings, CP_SETTINGS_ID);
 const groupRef = (id) => doc(db, CP.groups, id);
+const listRef = (classKey) => doc(db, CP.lists, listIdOf(classKey));
+const RESYNC_MS = 1500;
+const first = (roster, uid) => String(roster[uid]?.firstName ?? '').trim() || 'Student';
+
+// What a class's list should say, from the roster and the groups as they stand.
+function listFor(classKey, uids, roster, groups, saved) {
+  const names = Object.fromEntries(uids.map(u => [u, saved?.labels?.[u] || first(roster, u)]));
+  const taken = Object.fromEntries(groups.filter(g => !g.preview).flatMap(g => g.memberUids.filter(u => names[u]).map(u => [u, g.id])));
+  return { classKey, uids: [...uids].sort(), names, taken };
+}
+const sameMap = (a = {}, b = {}) => sameSet(Object.keys(a), Object.keys(b)) && Object.keys(a).every(k => a[k] === b[k]);
 const newId = () => crypto.randomUUID();
 const VERDICT = { fair: 'The speaker agreed this is fair', fix: 'The speaker says this isn’t what they said' };
 
 const Said = ({ label, children }) => (
   <div><span className="cp-lab" style={{ marginBottom: 0 }}>{label}</span><p style={{ whiteSpace: 'pre-wrap' }}>{children || <span className="cp-mut">Nothing yet</span>}</p></div>
 );
+
+// Everything one person asked one speaker, and what was said back.
+const Exchanges = ({ a }) => exchanges(a).map((x, i) => <div key={i}><p><b>{x.question || 'No question written'}</b></p><p>{x.answer}</p></div>);
 
 // ── Marks ──
 function MarkForm({ uid, marks, run }) {
@@ -121,7 +136,7 @@ function StudentDetail({ uid, name, group, data, run, onClose }) {
               <section className="cp-stack">
                 <h3>Defending: what others wrote down</h3>
                 {heard.map(a => (
-                  <div key={a.id} className="cp-saying"><p className="cp-mut">{byUid[a.asker] ?? 'A former member'} asked</p><p><b>{a.question}</b></p><p>{a.answer}</p>
+                  <div key={a.id} className="cp-saying"><p className="cp-mut">{byUid[a.asker] ?? 'A former member'} asked</p><Exchanges a={a} />
                     <p className="cp-mut">{a.rating ? `Rated ${a.rating} out of 5. ${a.why ?? ''}` : 'Not rated yet'}</p><p className="cp-mut">{VERDICT[a.verdict] ?? 'The speaker hasn’t checked this'}</p></div>
                 ))}
                 {!heard.length && <p className="cp-mut">Nobody has recorded an answer yet.</p>}
@@ -129,12 +144,13 @@ function StudentDetail({ uid, name, group, data, run, onClose }) {
               <section className="cp-stack">
                 <h3>Questioning: what they wrote down</h3>
                 {asked.map(a => (
-                  <div key={a.id} className="cp-saying"><p className="cp-mut">To {byUid[a.speaker] ?? 'a former member'}</p><p><b>{a.question}</b></p><p>{a.answer}</p>
+                  <div key={a.id} className="cp-saying"><p className="cp-mut">To {byUid[a.speaker] ?? 'a former member'}</p><Exchanges a={a} />
                     <p>{a.rating ? `Rated ${a.rating} out of 5. ` : ''}{a.why}</p>{a.link && <p>Link: {a.link}</p>}<p className="cp-mut">{VERDICT[a.verdict] ?? 'The speaker hasn’t checked this'}</p></div>
                 ))}
                 {!asked.length && <p className="cp-mut">Nothing recorded yet.</p>}
                 <details><summary className="cp-sum">Questions they prepared</summary>
-                  {people.filter(p => p.uid !== uid).map(p => <Said key={p.uid} label={COUNTRIES[p.country].name}>{[work.questions[p.country]?.main, work.questions[p.country]?.backup && `Backup: ${work.questions[p.country].backup}`].filter(Boolean).join('\n')}</Said>)}
+                  {people.filter(p => p.uid !== uid).map(p => <Said key={p.uid} label={COUNTRIES[p.country].name}>{[work.questions[p.country]?.main, work.questions[p.country]?.backup && `Backup: ${work.questions[p.country].backup}`,
+                    ...(work.questions[p.country]?.more ?? []).filter(Boolean).map(q => `Extra: ${q}`)].filter(Boolean).join('\n')}</Said>)}
                 </details>
               </section>
             </div>
@@ -172,12 +188,41 @@ function GroupRecord({ group, shared }) {
   );
 }
 
+// ── Typed names ──
+// A student typed someone who wasn't on their class list. Connect the name to
+// an account, in this class or any other, and that student is in the group.
+function ConnectNames({ group, classes, here, grouped, fullName, connect, drop }) {
+  const order = [here, ...Object.keys(classes).filter(c => c !== here).sort()].filter(c => classes[c]);
+  return (
+    <div className="cp-stack">
+      {group.typed.map(name => (
+        <div key={name} className="cp-row">
+          <span><b>{name}</b> was typed in.</span>
+          <select className="cp-in" style={{ width: 'auto', maxWidth: '100%', minHeight: 36, padding: '4px 8px', fontSize: 15 }} value="" aria-label={`Connect ${name} to a student`}
+            onChange={e => connect(group, name, e.target.value)}>
+            <option value="" disabled>Connect to…</option>
+            {order.map(c => (
+              <optgroup key={c} label={c}>
+                {[...classes[c]].sort((a, b) => fullName(a).localeCompare(fullName(b))).map(u => (
+                  <option key={u} value={u} disabled={!!grouped[u]}>{fullName(u)}{grouped[u] ? `, in ${grouped[u]}` : ''}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <button type="button" className="cp-link" aria-label={`Remove ${name}`} onClick={() => drop(group, name)}>Remove</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── The tab ──
 export default function CpAdmin() {
   const { user } = useAuth();
   const roster = useRoster();
   const settings = useCpSettings();
   const groups = useLiveRows(CP.groups, ALL);
+  const lists = useLiveRows(CP.lists, ALL);
   const workRows = useLiveRows(CP.work, ALL);
   const noteRows = useLiveRows(CP.notes, ALL);
   const answerRows = useLiveRows(CP.answers, ALL);
@@ -206,17 +251,40 @@ export default function CpAdmin() {
   const classNames = Object.keys(classes).sort();
   const s = settings.data;
 
-  // Someone who joined an open class later is not on its list yet. Bring both
-  // lists back in line whenever this tab can see a gap.
+  // Who a set of classes covers: everyone on the roster for them, and anyone
+  // from another class who is in one of their groups.
+  const uidsFor = useCallback((names) => [...new Set(names.flatMap(c => [
+    ...(classes[c] ?? []), ...groups.rows.filter(g => !g.preview && g.classKey === c).flatMap(g => g.memberUids),
+  ]))], [classes, groups.rows]);
+
+  // Students join classes and groups change, so what was saved falls behind.
+  // Bring it back in line whenever this tab can see a gap. The short wait lets
+  // the two halves of a student's change arrive before either is judged.
   useEffect(() => {
-    if (!s || !Object.keys(classes).length) return;
-    const fix = {};
-    for (const [names, uids] of [['openClasses', 'openUids'], ['defendClasses', 'defendUids']]) {
-      const want = [...new Set((s[names] ?? []).flatMap(c => classes[c] ?? []))];
-      if (!sameSet(want, s[uids] ?? [])) fix[uids] = want;
-    }
-    if (Object.keys(fix).length) setDoc(settingsRef(), fix, { merge: true }).catch(err => console.warn('Defend 2040 resync failed', err.code));
-  }, [s, classes]);
+    if (!s || !groups.ready || !Object.keys(classes).length) return;
+    const t = setTimeout(() => {
+      const fix = {};
+      for (const [names, uids] of [['openClasses', 'openUids'], ['defendClasses', 'defendUids']]) {
+        const want = uidsFor(s[names] ?? []);
+        if (!sameSet(want, s[uids] ?? [])) fix[uids] = want;
+      }
+      const batch = writeBatch(db);
+      let any = Object.keys(fix).length > 0;
+      if (any) batch.set(settingsRef(), fix, { merge: true });
+      for (const l of lists.rows) {
+        const want = listFor(l.classKey, classes[l.classKey] ?? [], roster, groups.rows, l);
+        const change = {};
+        if (!sameSet(want.uids, l.uids ?? [])) change.uids = want.uids;
+        if (!sameMap(want.names, l.names)) change.names = want.names;
+        for (const u of new Set([...Object.keys(want.taken), ...Object.keys(l.taken ?? {})])) {
+          if (want.taken[u] !== l.taken?.[u]) change[`taken.${u}`] = want.taken[u] ?? deleteField();
+        }
+        if (Object.keys(change).length) { any = true; batch.update(doc(db, CP.lists, l.id), change); }
+      }
+      if (any) batch.commit().catch(err => console.warn('Defend 2040 resync failed', err.code));
+    }, RESYNC_MS);
+    return () => clearTimeout(t);
+  }, [s, classes, roster, groups.ready, groups.rows, lists.rows, uidsFor]);
 
   if (!settings.ready || !groups.ready) return <p className="text-sm" style={{ color: 'var(--pg-dim)' }}>Loading Defend 2040…</p>;
   if (settings.denied || groups.denied) {
@@ -226,15 +294,18 @@ export default function CpAdmin() {
 
   const toggle = (what, names, uids, name, on) => {
     const next = on ? [...new Set([...(s?.[names] ?? []), name])] : (s?.[names] ?? []).filter(c => c !== name);
-    return run(what, () => setDoc(settingsRef(), { [names]: next, [uids]: [...new Set(next.flatMap(c => classes[c] ?? []))] }, { merge: true }));
+    return run(what, () => setDoc(settingsRef(), { [names]: next, [uids]: uidsFor(next) }, { merge: true }));
   };
 
   const shown = classes[picked] ? picked : (classNames.find(c => (s?.openClasses ?? []).includes(c)) ?? classNames[0]);
-  const firstName = (uid) => String(roster[uid]?.firstName ?? '').trim() || roster[uid]?.code || 'Student';
+  const list = lists.rows.find(l => l.id === listIdOf(shown ?? ''));
+  const listOf = (uid) => lists.rows.find(l => l.uids?.includes(uid));
+  const firstName = (uid) => listOf(uid)?.labels?.[uid] || first(roster, uid);
   const fullName = (uid, g) => nameFor(roster, uid, g?.names?.[uid] ?? `Student ${uid.slice(0, 5)}`);
   const classGroups = groups.rows.filter(g => !g.preview && g.classKey === shown).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
-  const grouped = new Set(groups.rows.filter(g => !g.preview).flatMap(g => g.memberUids));
-  const loose = (classes[shown] ?? []).filter(u => !grouped.has(u)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  const grouped = Object.fromEntries(groups.rows.filter(g => !g.preview).flatMap(g => g.memberUids.map(u => [u, g.name])));
+  const toConnect = (c) => groups.rows.filter(g => !g.preview && g.classKey === c).reduce((n, g) => n + (g.typed?.length ?? 0), 0);
+  const loose = (classes[shown] ?? []).filter(u => !grouped[u]).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   const practice = groups.rows.find(g => g.preview && g.memberUids.includes(user.uid));
 
   const data = {
@@ -297,6 +368,38 @@ export default function CpAdmin() {
     });
   };
 
+  const letThemMake = (on) => run('Letting students make groups', () =>
+    setDoc(listRef(shown), { ...listFor(shown, classes[shown] ?? [], roster, groups.rows, list), open: on }, { merge: true }));
+  // Two students with one first name look the same on the list, so the teacher can tell them apart.
+  const sharedNames = (() => {
+    const by = {};
+    for (const u of classes[shown] ?? []) (by[first(roster, u).toLowerCase()] ??= []).push(u);
+    return Object.values(by).filter(us => us.length > 1).flat();
+  })();
+  const relabel = (uid, text) => {
+    const label = text.trim();
+    if (label === (list?.labels?.[uid] ?? '')) return;
+    const name = label || first(roster, uid);
+    return run('Changing the name on the list', () => {
+      const batch = writeBatch(db);
+      batch.update(listRef(shown), { [`labels.${uid}`]: label || deleteField(), [`names.${uid}`]: name });
+      for (const g of groups.rows.filter(x => !x.preview && x.memberUids.includes(uid))) batch.update(groupRef(g.id), { [`names.${uid}`]: name });
+      return batch.commit();
+    });
+  };
+  // The name's place becomes the student's. Opening the project to someone
+  // from another class goes in the same write, so they can start at once.
+  const connect = (g, name, uid) => run('Connecting the name', () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef(g.id), { typed: arrayRemove(name), memberUids: arrayUnion(uid), [`names.${uid}`]: firstName(uid) });
+    const home = listOf(uid);
+    if (home) batch.update(doc(db, CP.lists, home.id), { [`taken.${uid}`]: g.id });
+    const opens = { ...((s?.openClasses ?? []).includes(g.classKey) && { openUids: arrayUnion(uid) }), ...((s?.defendClasses ?? []).includes(g.classKey) && { defendUids: arrayUnion(uid) }) };
+    if (Object.keys(opens).length) batch.set(settingsRef(), opens, { merge: true });
+    return batch.commit();
+  });
+  const dropTyped = (g, name) => run('Removing the name', () => { const b = writeBatch(db); b.update(groupRef(g.id), { typed: arrayRemove(name) }); return b.commit(); });
+
   const opened = openStudent && groups.rows.find(g => g.id === openStudent.groupId);
   const classOpen = (s?.openClasses ?? []).includes(shown), classDefends = (s?.defendClasses ?? []).includes(shown);
   const markedHere = classGroups.flatMap(g => g.memberUids).filter(u => data.marks[u]);
@@ -304,7 +407,7 @@ export default function CpAdmin() {
   return (
     <div className="cp cp-stack">
       <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div><h1 style={{ fontSize: 24 }}>Defend 2040</h1><p className="cp-mut">Read, map, prepare, defend. One country each, in groups of up to five.</p></div>
+        <div><h1 style={{ fontSize: 24 }}>Defend 2040</h1><p className="cp-mut">Read, map, prepare, defend. One country each, in groups of two to five. Everyone answers four questions.</p></div>
         {practice
           ? <Link to="/teacher/country-project" className="cp-btn s" style={{ display: 'inline-flex', alignItems: 'center' }}>Try it as a student</Link>
           : <button type="button" className="cp-btn s" onClick={makePractice}>Make a practice group to try it</button>}
@@ -314,7 +417,7 @@ export default function CpAdmin() {
       {classNames.length > 0 && (
         <>
           <div className="cp-row" role="group" aria-label="Class">
-            {classNames.map(c => <button key={c} type="button" className="cp-filter" aria-pressed={c === shown} onClick={() => setPicked(c)}>{c}</button>)}
+            {classNames.map(c => <button key={c} type="button" className="cp-filter" aria-pressed={c === shown} onClick={() => setPicked(c)}>{c}{toConnect(c) ? `, ${toConnect(c)} to connect` : ''}</button>)}
           </div>
           <section className="cp-card cp-stack">
             <h2>What’s open for {shown}</h2>
@@ -322,7 +425,23 @@ export default function CpAdmin() {
               <span>Read, map and prepare</span></label>
             <label className="cp-row"><input type="checkbox" checked={classDefends} onChange={e => toggle('Opening the defence', 'defendClasses', 'defendUids', shown, e.target.checked)} />
               <span>Defend, for the days they’re speaking</span></label>
-            <p className="cp-mut">Turn either off and students can still read what they wrote, but not change it. The project only shows on a student’s dashboard while one of these is on.</p>
+            <label className="cp-row"><input type="checkbox" checked={classOpen && !!list?.open} disabled={!classOpen || lists.denied} onChange={e => letThemMake(e.target.checked)} />
+              <span>Students make their own groups</span></label>
+            {lists.denied && <p className="cp-mut">To let students make groups, paste the newer Defend 2040 rules into Firebase, publish, then reload.</p>}
+            {classOpen && list?.open && <p className="cp-mut">One student makes the group and adds others by first name. If they type a name instead, it shows up below for you to connect to a student in any class.</p>}
+            {classOpen && list?.open && sharedNames.length > 0 && (
+              <div className="cp-stack">
+                <p>These students share a first name. Add a last initial so their classmates can tell them apart.</p>
+                <div className="cp-row">
+                  {sharedNames.map(u => (
+                    <label key={u} className="cp-row"><span>{fullName(u)}</span>
+                      <input key={list.labels?.[u] ?? ''} type="text" className="cp-in" style={{ width: 130, minHeight: 36, padding: '4px 8px' }} maxLength={20} aria-label={`Name students see for ${fullName(u)}`}
+                        placeholder={first(roster, u)} defaultValue={list.labels?.[u] ?? ''} onBlur={e => relabel(u, e.target.value)} /></label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="cp-mut">Turn the project or the defence off and students can still read what they wrote, but not change it. The project only shows on a student’s dashboard while one of these is on.</p>
           </section>
 
           <section className="cp-stack">
@@ -343,7 +462,7 @@ export default function CpAdmin() {
                       <select className="cp-in" style={{ width: 'auto', minHeight: 36, padding: '4px 8px' }} value="" aria-label={`Add ${fullName(u)} to a group`}
                         onChange={e => move(u, null, classGroups.find(g => g.id === e.target.value))}>
                         <option value="" disabled>Add to…</option>
-                        {classGroups.filter(g => g.memberUids.length < COUNTRY_IDS.length).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                        {classGroups.filter(g => !isFull(g)).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
                       </select></label>
                   ))}
                 </div>
@@ -354,9 +473,10 @@ export default function CpAdmin() {
               return (
                 <div key={g.id} className="cp-card cp-stack" style={{ overflowX: 'auto' }}>
                   <div className="cp-row"><h3 style={{ marginRight: 'auto' }}>{g.name}</h3><button type="button" className="cp-link" onClick={() => removeGroup(g)}>Remove group</button></div>
+                  {g.typed?.length > 0 && <ConnectNames group={g} classes={classes} here={shown} grouped={grouped} fullName={fullName} connect={connect} drop={dropTyped} />}
                   {g.memberUids.length > 0 && (
                     <table className="w-full" style={{ fontSize: 15, minWidth: 680 }}>
-                      <thead><tr className="cp-mut" style={{ textAlign: 'left' }}><th>Student</th><th>Country</th><th>Map</th><th>Questions</th><th>Answers</th><th>Mark</th><th>Group</th></tr></thead>
+                      <thead><tr className="cp-mut" style={{ textAlign: 'left' }}><th>Student</th><th>Country</th><th>Map</th><th>Questions</th><th>Asked others</th><th>Was asked</th><th>Mark</th><th>Group</th></tr></thead>
                       <tbody>
                         {[...g.memberUids].sort((a, b) => fullName(a, g).localeCompare(fullName(b, g))).map(u => {
                           const c = countryOf(g, u);
@@ -365,17 +485,19 @@ export default function CpAdmin() {
                           const sel = { width: 'auto', minHeight: 36, padding: '4px 8px', fontSize: 15 };
                           return (
                             <tr key={u} style={{ borderTop: '1px solid var(--pg-border)' }}>
-                              <td style={{ padding: '6px 8px 6px 0' }}><button type="button" className="underline font-semibold" style={{ minHeight: 36, textAlign: 'left' }} onClick={() => setOpenStudent({ uid: u, groupId: g.id })}>{fullName(u, g)}</button></td>
+                              <td style={{ padding: '6px 8px 6px 0' }}><button type="button" className="underline font-semibold" style={{ minHeight: 36, textAlign: 'left' }} onClick={() => setOpenStudent({ uid: u, groupId: g.id })}>{fullName(u, g)}</button>
+                                {roster[u] && classKeyOf(roster[u]) !== g.classKey && <span className="cp-mut" style={{ display: 'block' }}>From {classKeyOf(roster[u])}</span>}</td>
                               <td><select className="cp-in" style={sel} aria-label={`Country for ${fullName(u, g)}`} value={c ?? ''} onChange={e => setCountry(g, u, e.target.value)}>
                                 <option value="">None</option>
                                 {COUNTRY_IDS.filter(k => !g.countries?.[k] || g.countries[k] === u).map(k => <option key={k} value={k}>{COUNTRIES[k].name}</option>)}
                               </select></td>
                               <td>{w ? `${placedCount(w)} of ${w.swings.length}` : ''}</td>
-                              <td>{w ? `${questionCount(w, others(u).map(o => o.country))} of ${others(u).length * 2}` : ''}</td>
+                              <td>{w ? `${questionCount(w, others(u).map(o => o.country))} of ${others(u).length * 2}${extraCount(w, others(u).map(o => o.country)) ? `, ${extraCount(w, others(u).map(o => o.country))} extra` : ''}` : ''}</td>
                               <td>{c ? `${data.answers.filter(a => a.groupId === g.id && a.asker === u && answerDone(a)).length} of ${others(u).length}` : ''}</td>
+                              <td>{c ? `${askedCount(data.answers.filter(a => a.groupId === g.id && a.speaker === u))} of ${QUESTIONS_EACH}` : ''}</td>
                               <td>{total ? `${total.got}/${total.out}${data.marks[u].released ? '' : ', hidden'}` : ''}</td>
                               <td><select className="cp-in" style={sel} aria-label={`Group for ${fullName(u, g)}`} value={g.id} onChange={e => move(u, g, classGroups.find(x => x.id === e.target.value))}>
-                                {classGroups.filter(x => x.id === g.id || x.memberUids.length < COUNTRY_IDS.length).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                                {classGroups.filter(x => x.id === g.id || !isFull(x)).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                                 <option value="">No group</option>
                               </select></td>
                             </tr>

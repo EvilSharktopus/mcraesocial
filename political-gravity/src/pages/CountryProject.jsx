@@ -16,10 +16,11 @@ import ReadStep from '../components/cp/ReadStep';
 import MapStep from '../components/cp/MapStep';
 import PrepareStep from '../components/cp/PrepareStep';
 import DefendStep from '../components/cp/DefendStep';
+import { EditGroup, MakeGroup } from '../components/cp/GroupStep';
 import { ARTICLES } from '../data/cpArticles';
 import {
   COUNTRIES, COUNTRY_IDS, CP, CP_STEPS, MARK_PARTS, PURPOSES, answerDone, countryOf, marksTotal,
-  placedCount, questionCount, readWork, speakers, workId,
+  extraCount, placedCount, questionCount, readWork, speakers, workId,
 } from '../data/cp';
 import { SAVE_TEXT, useAutosave, useCpSettings, useLiveDoc, useLiveRows } from '../hooks/useCp';
 import '../components/cp/cp.css';
@@ -55,7 +56,8 @@ function ClaimCountry({ group, uid, canWrite, run }) {
           );
         })}
       </div>
-      <p className="cp-mut">In your group: {group.memberUids.map(u => (u === uid ? 'you' : group.names?.[u] || 'a classmate')).join(', ')}.</p>
+      <p className="cp-mut">In your group: {group.memberUids.map(u => (u === uid ? 'you' : group.names?.[u] || 'a classmate')).join(', ')}.
+        {group.typed?.length > 0 && ` Waiting for Mr. McRae to connect ${group.typed.join(', ')}.`}</p>
     </div>
   );
 }
@@ -108,6 +110,7 @@ function Workspace({ group, country, user, saved, savedAt, canWrite, canDefend, 
   const asked = useLiveRows(CP.answers, [['groupId', '==', group.id], ['asker', '==', uid]], canDefend);
   const heard = useLiveRows(CP.answers, [['groupId', '==', group.id], ['speaker', '==', uid]], canDefend);
   const others = speakers(group).filter(p => p.uid !== uid);
+  const them = others.map(o => o.country);
 
   const go = (i) => {
     setStep(i); setNotesOpen(false); setJump(null);
@@ -150,14 +153,14 @@ function Workspace({ group, country, user, saved, savedAt, canWrite, canDefend, 
   const sub = [
     `${notes.length} ${notes.length === 1 ? 'note' : 'notes'} saved`,
     work.swings.length ? `${placedCount(work)} of ${work.swings.length} placed` : 'Article to come',
-    `${questionCount(work, others.map(o => o.country))} of ${others.length * 2} questions`,
+    `${questionCount(work, them)} of ${others.length * 2} questions${extraCount(work, them) ? `, ${extraCount(work, them)} extra` : ''}`,
     canDefend ? `${asked.rows.filter(answerDone).length} of ${others.length} answers` : 'Not open yet',
   ];
   const titles = [
     [article?.title ?? COUNTRIES[country].name, 'Highlight anything worth keeping. Flag it for the diploma, or save it for this project and say what it’s for.'],
     ['Map the swings', `Drag each point left or right to place ${COUNTRIES[country].the} at that turning point, or use the sliders. Then add evidence from your notes. The dashed line runs to your 2040 position.`],
     ['Prepare to defend', `Settle where ${COUNTRIES[country].the} is heading by 2040, then write two questions for each person in your group.`],
-    ['Defend 2040', 'One person speaks with only their printed map. Everyone else asks a question and records the answer.'],
+    ['Defend 2040', 'One person speaks with only their printed map. Everyone else asks the questions and records the answers.'],
   ];
   const withNotes = (step === 0 && article) || step === 2;
   const main = [
@@ -224,6 +227,7 @@ export default function CountryProject({ preview = false }) {
   const uid = user?.uid;
   const settings = useCpSettings();
   const groups = useLiveRows(CP.groups, [['memberUids', 'array-contains', uid ?? '']], !!uid);
+  const lists = useLiveRows(CP.lists, [['uids', 'array-contains', uid ?? '']], !!uid && !preview);
   const marks = useLiveRows(CP.marks, [['uid', '==', uid ?? ''], ['released', '==', true]], !!uid && !preview);
   const [note, setNote] = useState(null);   // { text, undo }
   const timer = useRef(null);
@@ -248,17 +252,26 @@ export default function CountryProject({ preview = false }) {
   const canWrite = preview || (settings.data?.openUids ?? []).includes(uid);
   const canDefend = preview || (settings.data?.defendUids ?? []).includes(uid);
 
+  // Groups students make: the class list has to be open, and so does the project.
+  const list = canWrite ? lists.rows.find(l => l.open && (!group || l.id === group.list)) : null;
+  const makes = list && group?.createdBy === uid;
+
   let body;
-  if (!settings.ready || !groups.ready) body = <p className="cp-mut p-6">Loading…</p>;
+  if (!settings.ready || !groups.ready || (!group && !preview && !lists.ready)) body = <p className="cp-mut p-6">Loading…</p>;
+  else if (!group && list) body = <main className="mx-auto w-full px-5 py-8" style={{ maxWidth: 1120 }}><MakeGroup list={list} uid={uid} run={run} /></main>;
   else if (!group) {
     body = <div className="p-6"><Message title="Defend 2040">
       {preview ? 'Make a practice group first, in the Defend 2040 tab.' : 'You’re not in a group yet. Once Mr. McRae sets it up, this page fills in by itself.'}
     </Message></div>;
-  } else if (!country) body = <main className="mx-auto w-full px-5 py-8" style={{ maxWidth: 1120 }}><ClaimCountry group={group} uid={uid} canWrite={canWrite} run={run} /></main>;
+  } else if (!country) body = <main className="mx-auto w-full px-5 py-8" style={{ maxWidth: 1120 }}>
+    {makes && <div style={{ maxWidth: 760, marginBottom: 32 }}><EditGroup group={group} list={list} uid={uid} run={run} /></div>}
+    <ClaimCountry group={group} uid={uid} canWrite={canWrite} run={run} /></main>;
   else {
     body = (
       <>
         {marks.rows[0] && <div className="mx-auto w-full px-5 pt-6" style={{ maxWidth: 1120 }}><Marks marks={marks.rows[0]} /></div>}
+        {makes && <div className="mx-auto w-full px-5 py-4" style={{ maxWidth: 1120 }}>
+          <details><summary className="cp-sum">Change who’s in your group</summary><EditGroup group={group} list={list} uid={uid} run={run} /></details></div>}
         <LoadWork key={workId(uid, country)} uid={uid} country={country} user={user} group={group} canWrite={canWrite} canDefend={canDefend} run={run} toast={toast} />
       </>
     );

@@ -1,22 +1,47 @@
 // src/components/cp/DefendStep.jsx
 //
 // The defence. One person speaks with their printed map; everyone else asks
-// a question and writes down what they said. The speaker says whether each
+// questions and writes down what they said. Each speaker answers four, so in
+// a smaller group someone asks more than one. The speaker says whether each
 // record is fair from their own account. Then the whole group places the
 // countries in 2040 and debates the two rules, on one shared record.
 import { useEffect, useRef, useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { NO_POSITION, positionLabel } from '../../data/readings';
-import { COUNTRIES, CP, RULES, RULE_IDS, answerDone, answerId, ruleResult, speakers } from '../../data/cp';
+import {
+  COUNTRIES, CP, QUESTIONS_EACH, RULES, RULE_IDS, answerDone, answerId, askedCount, exchanges, ruleResult, shareNote, speakers,
+} from '../../data/cp';
 import { SAVE_TEXT, useAutosave, useLiveDoc } from '../../hooks/useCp';
 import { Area } from './bits';
 
-const ANSWER_FIELDS = ['question', 'answer', 'rating', 'why', 'link'];
-const pickAnswer = (a) => ({ question: a?.question ?? '', answer: a?.answer ?? '', rating: a?.rating ?? 0, why: a?.why ?? '', link: a?.link ?? '' });
+const pickAnswer = (a) => ({ question: a?.question ?? '', answer: a?.answer ?? '', more: a?.more ?? [], rating: a?.rating ?? 0, why: a?.why ?? '', link: a?.link ?? '' });
+// The part the speaker agrees to. Changing any of it asks them again.
+const SAID = ['question', 'answer', 'more'];
+const sameSaid = (a, b) => SAID.every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+const MAX_MORE = 5;
+
+// One question and what was said. `ready` is what they wrote while preparing.
+function Exchange({ x, name, label, ready, off, onChange, onRemove }) {
+  return (
+    <div className="cp-stack">
+      {ready.length > 0 && (
+        <div className="cp-row">
+          {ready.map(q => (
+            <button key={q.label} type="button" className="cp-btn s" aria-pressed={x.question === q.text} disabled={off}
+              onClick={() => onChange({ question: q.text })}>{q.label}: {q.text}</button>
+          ))}
+        </div>
+      )}
+      <Area label={label} value={x.question} disabled={off} onChange={v => onChange({ question: v })} />
+      <Area label={`What ${name} said`} rows={3} placeholder="Their answer in your words" value={x.answer} disabled={off} onChange={v => onChange({ answer: v })} />
+      {onRemove && !off && <button type="button" className="cp-link" style={{ alignSelf: 'flex-start' }} onClick={onRemove}>Remove this question</button>}
+    </div>
+  );
+}
 
 // ── Asking ──
-function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite }) {
+function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite, share }) {
   const id = answerId(gid, uid, speaker.uid);
   const exists = useRef(!!saved);
   useEffect(() => { if (saved) exists.current = true; }, [saved]);
@@ -27,7 +52,7 @@ function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite }) {
     canWrite,
     // A changed question or answer needs the speaker to agree to it again.
     save: async (changed) => {
-      const again = !exists.current || 'question' in changed || 'answer' in changed;
+      const again = !exists.current || SAID.some(k => k in changed);
       await setDoc(doc(db, CP.answers, id), {
         groupId: gid, asker: uid, speaker: speaker.uid, askerCountry: country, speakerCountry: speaker.country,
         ...changed, ...(again ? { verdict: '' } : {}), updatedAt: serverTimestamp(),
@@ -36,22 +61,30 @@ function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite }) {
     },
   });
   const name = speaker.name;
-  const ready = [['main', 'Main'], ['backup', 'Backup']].filter(([k]) => mine?.[k]?.trim());
+  const ready = [['Main', mine?.main], ['Backup', mine?.backup], ...(mine?.more ?? []).map((q, i) => [`Extra ${i + 1}`, q])]
+    .filter(([, text]) => text?.trim()).map(([label, text]) => ({ label, text }));
+  // A prepared question already used in another box isn't offered twice.
+  const all = [f, ...f.more];
+  const readyFor = (x) => ready.filter(q => q.text === x.question || !all.some(y => y.question === q.text));
+  const setMore = (i, patch) => edit(now => ({ more: now.more.map((x, n) => (n === i ? { ...x, ...patch } : x)) }));
   const off = !canWrite;
-  const verdict = ANSWER_FIELDS.slice(0, 2).every(k => (saved?.[k] ?? '') === f[k]) ? saved?.verdict : '';
+  const verdict = sameSaid(pickAnswer(saved), f) ? saved?.verdict : '';
   return (
     <section className="cp-card cp-stack">
-      <h2>Your question for {name}</h2>
-      {ready.length ? (
-        <div className="cp-row">
-          {ready.map(([k, label]) => (
-            <button key={k} type="button" className="cp-btn s" aria-pressed={f.question === mine[k]} disabled={off}
-              onClick={() => edit({ question: mine[k] })}>{label}: {mine[k]}</button>
-          ))}
+      <h2>Your {f.more.length ? 'questions' : 'question'} for {name}</h2>
+      {share && <p className="cp-mut">{share}</p>}
+      {!ready.length && <p className="cp-mut">You didn’t prepare one for this country, so write one now.</p>}
+      <Exchange x={f} name={name} label="The question you asked" ready={readyFor(f)} off={off} onChange={edit} />
+      {f.more.map((x, i) => (
+        <div key={i} className="cp-saying">
+          <Exchange x={x} name={name} label={`Question ${i + 2}`} ready={readyFor(x)} off={off} onChange={patch => setMore(i, patch)}
+            onRemove={() => edit(now => ({ more: now.more.filter((_, n) => n !== i) }))} />
         </div>
-      ) : <p className="cp-mut">You didn’t prepare one for this country, so write one now.</p>}
-      <Area label="The question you asked" value={f.question} disabled={off} onChange={v => edit({ question: v })} />
-      <Area label={`What ${name} said`} rows={3} placeholder="Their answer in your words" value={f.answer} disabled={off} onChange={v => edit({ answer: v })} />
+      ))}
+      {!off && f.more.length < MAX_MORE && (
+        <button type="button" className="cp-btn s" style={{ alignSelf: 'flex-start' }}
+          onClick={() => edit(now => ({ more: [...now.more, { question: '', answer: '' }] }))}>Ask another question</button>
+      )}
       <div role="group" aria-label={`How likely is ${name}’s 2040?`}>
         <span className="cp-lab">How likely is {name}’s 2040?</span>
         <div className="cp-rate">
@@ -68,7 +101,7 @@ function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite }) {
       <p role="status" style={{ color: verdict === 'fair' ? 'var(--cp-ok)' : verdict === 'fix' ? 'var(--cp-bad)' : undefined }}>
         {verdict === 'fair' ? `${name} agreed this is fair.`
           : verdict === 'fix' ? `${name} says this isn’t what they said. Fix it with them.`
-          : f.answer.trim() ? `Read it back to ${name}. They agree to it on their own laptop.` : ''}
+          : all.some(x => x.answer.trim()) ? `Read it back to ${name}. They agree to it on their own laptop.` : ''}
       </p>
       <p className="cp-mut" role="status">{SAVE_TEXT[state]}</p>
     </section>
@@ -77,22 +110,29 @@ function AnswerForm({ gid, uid, speaker, country, mine, saved, canWrite }) {
 
 // ── Being asked ──
 function MyTurn({ others, records, canWrite, onPrint, run }) {
+  const got = askedCount(records.filter(r => others.some(o => o.uid === r.asker)));
   const say = (r, verdict) => run(() => setDoc(doc(db, CP.answers, r.id),
     { verdict: r.verdict === verdict ? '' : verdict, verdictAt: serverTimestamp() }, { merge: true }));
   return (
     <section className="cp-card cp-stack">
       <p className="cp-big">It’s your turn. Close your laptop and talk from your printed map.</p>
-      <p>Each person asks one question and writes down what you say. When they’ve all asked, open your laptop again and check their records here.</p>
+      <p>You answer {QUESTIONS_EACH} questions, and whoever asks writes down what you say. Then open your laptop again and check their records here.</p>
+      <p role="status"><b>{got} of {QUESTIONS_EACH} questions written down so far.</b></p>
       <button type="button" className="cp-btn s" onClick={onPrint}>Print my map</button>
       {others.map(o => {
         const r = records.find(x => x.asker === o.uid);
+        const said = exchanges(r);
         return (
           <div key={o.uid} className="cp-saying">
             <h3>{o.name}, {COUNTRIES[o.country].name}</h3>
-            {r?.answer?.trim() ? (
+            {said.some(x => x.answer?.trim()) ? (
               <div className="cp-stack" style={{ marginTop: 6 }}>
-                <p><b>{r.question || 'No question written yet'}</b></p>
-                <p>{r.answer}</p>
+                {said.map((x, i) => (
+                  <div key={i}>
+                    <p><b>{x.question || 'No question written yet'}</b></p>
+                    <p>{x.answer || <span className="cp-mut">Nothing written down yet.</span>}</p>
+                  </div>
+                ))}
                 <div className="cp-row">
                   <button type="button" className="cp-btn s" aria-pressed={r.verdict === 'fair'} disabled={!canWrite} onClick={() => say(r, 'fair')}>That’s fair</button>
                   <button type="button" className="cp-btn s" aria-pressed={r.verdict === 'fix'} disabled={!canWrite} onClick={() => say(r, 'fix')}>That’s not what I said</button>
@@ -226,7 +266,7 @@ const VOTES = [[1, 'Sign'], [-1, 'Refuse']];
 function RulesPart({ people, country, shared, put, canWrite }) {
   return (
     <>
-      <p className="cp-mut">Vote once as your country, debate the rule, then vote again. A rule passes only if every country signs.</p>
+      <p className="cp-mut">Vote once as your country, debate the rule, then vote again. A rule passes only if every country in your group signs.</p>
       {RULE_IDS.map(id => {
         const votes = shared?.votes?.[id];
         return (
@@ -290,7 +330,7 @@ export default function DefendStep({ group, uid, country, work, asked, heard, ca
             ? <MyTurn others={others} records={heard.rows} canWrite={canWrite} onPrint={onPrint} run={run} />
             : asked.ready && (
               <AnswerForm key={speaker.uid} gid={group.id} uid={uid} speaker={speaker} country={country}
-                mine={work.questions[speaker.country]} saved={recordOf(speaker)} canWrite={canWrite} />
+                mine={work.questions[speaker.country]} saved={recordOf(speaker)} canWrite={canWrite} share={shareNote(people.length)} />
             )}
         </>
       )}

@@ -139,11 +139,18 @@
  * pg_cp_settings/main                            — teacher writes
  *   openClasses, defendClasses: string[]  — classes ticked in the tab
  *   openUids, defendUids:       string[]  — the same as student uids; rules check these
- * pg_cp_groups/{random}                          — teacher writes; a member may only
- *                                                  take or let go of their own country
+ * pg_cp_groups/{random}                          — teacher writes; a member may take or let go
+ *                                                  of their own country; the student who made it
+ *                                                  may add and remove classmates
  *   name, classKey, memberUids: string[], names: { [uid]: first name }
  *   countries: { [canada|usa|china|russia|eu]: uid | null }
  *   preview:      true on the teacher's practice group
+ *   createdBy, list, typed: string[]  — only on a group a student made; typed names
+ *                                       wait for the teacher to connect them
+ * pg_cp_lists/{listId}                           — teacher writes, one per class
+ *   classKey, open, uids: string[], names: { [uid]: first name }, labels: { [uid] }
+ *   taken: { [uid]: groupId }, last: { uid, groupId }  — changed by students too, only in
+ *                                       the same write that adds or removes that person
  * pg_cp_work/{uid}_{country}                     — one student's map, position, questions
  *   swings: [{ year, name, e, p, ev: noteId[] }]   e/p -100..+100, 0 = not placed
  *   position: { text, e, p, ideologies, gain, lose, good, why, ev }

@@ -1,14 +1,15 @@
 // src/data/cp.js
 //
 // Defend 2040, the Social 30-1 country project. Students work in groups of
-// up to five, each with a different country: read its article, map its
+// two to five, each with a different country: read its article, map its
 // swings, settle a 2040 position, then defend it out loud while the others
 // question them and write down the answers. Everything the student pages and
 // the teacher tab have to agree on lives here.
 
 export const CP = {
   settings:  'pg_cp_settings',   // main              teacher writes: who it is open to
-  groups:    'pg_cp_groups',     // {groupId}         teacher writes; students claim a country
+  groups:    'pg_cp_groups',     // {groupId}         teacher or the student who made it; members claim a country
+  lists:     'pg_cp_lists',      // {listId}          one per class: who students can add, and who is taken
   work:      'pg_cp_work',       // {uid}_{country}   one student's map, position, questions
   notes:     'pg_cp_notes',      // {random}          a highlight saved for the project
   answers:   'pg_cp_answers',    // {group}_{asker}_{speaker}
@@ -70,6 +71,16 @@ export const readWork = (data, article) => {
   };
 };
 
+// ── Groups students make ──
+// Students can't read the roster, so each class has a list of first names
+// they can. A typed name holds a place until the teacher connects it to an
+// account, which can be in any class.
+export const listIdOf = (classKey) => classKey.replace(/[^A-Za-z0-9-]+/g, '_');
+export const seatsUsed = (group) => group.memberUids.length + (group.typed?.length ?? 0);
+export const isFull = (group) => seatsUsed(group) >= COUNTRY_IDS.length;
+export const freeOn = (list) => (list?.uids ?? []).filter(u => !list.taken?.[u])
+  .map(uid => ({ uid, name: list.names?.[uid] || 'Student' })).sort((a, b) => a.name.localeCompare(b.name));
+
 // Members of a group who have a country, in the order they speak.
 export const speakers = (group) => COUNTRY_IDS
   .filter(c => group?.countries?.[c])
@@ -80,7 +91,28 @@ const filled = (s) => String(s ?? '').trim() !== '';
 export const placedCount = (work) => (work?.swings ?? []).filter(s => s.e && s.p).length;
 export const questionCount = (work, others) => others.reduce((n, c) =>
   n + ['main', 'backup'].filter(k => filled(work?.questions?.[c]?.[k])).length, 0);
+// Extra questions, for a group with fewer people to ask them.
+export const extraCount = (work, others) => others.reduce((n, c) => n + (work?.questions?.[c]?.more ?? []).filter(filled).length, 0);
 export const answerDone = (a) => filled(a?.question) && filled(a?.answer) && !!a?.rating && filled(a?.why) && filled(a?.link);
+
+// Everyone answers four questions, whatever the size of their group. In a
+// group of five that is one from each of the others; in a smaller one the
+// group decides who asks more than one. The first question sits on the record
+// itself and the rest in `more`, so one person's questions to one speaker stay
+// one document, with one verdict from the speaker on all of it.
+export const QUESTIONS_EACH = COUNTRY_IDS.length - 1;
+export const exchanges = (a) => (a ? [{ question: a.question, answer: a.answer }, ...(a.more ?? [])] : [])
+  .filter(x => filled(x.question) || filled(x.answer));
+export const askedCount = (records) => records.flatMap(exchanges).filter(x => filled(x.question) && filled(x.answer)).length;
+const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
+// What a smaller group has to sort out between them, or '' for a full one.
+export function shareNote(people) {
+  const askers = people - 1, extra = QUESTIONS_EACH - askers;
+  if (extra <= 0 || askers < 1) return '';
+  return askers === 1
+    ? `Everyone answers ${NUMBER[QUESTIONS_EACH].toLowerCase()} questions. There are two of you, so you ask all ${NUMBER[QUESTIONS_EACH].toLowerCase()}.`
+    : `Everyone answers ${NUMBER[QUESTIONS_EACH].toLowerCase()} questions. ${NUMBER[askers]} of you ask each person, so decide together who asks the ${extra === 1 ? 'extra question' : `${NUMBER[extra].toLowerCase()} extra questions`}.`;
+}
 
 // ── Highlights ──
 // The stretches of the article a note covers. A stretch whose words have
@@ -94,7 +126,7 @@ export function locate(note, blocks) {
   }).filter(Boolean);
 }
 
-// Students into groups of four or five where the numbers allow it.
+// Students into as few groups as possible, none over five, as even as they go.
 export function splitIntoGroups(uids, rand = Math.random) {
   const pool = [...uids];
   for (let i = pool.length - 1; i > 0; i--) {
